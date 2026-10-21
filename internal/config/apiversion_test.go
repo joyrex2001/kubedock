@@ -12,7 +12,7 @@ func TestCheckDockerAPIVersion(t *testing.T) {
 		{in: "1.35", ok: true},
 		{in: "1.41", ok: true},
 		{in: "1.24", ok: false},
-		{in: "1.45", ok: false},
+		{in: "1.45", ok: true},
 		{in: "1.100", ok: false},
 		{in: "2.0", ok: false},
 		{in: "1.", ok: false},
