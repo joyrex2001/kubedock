@@ -102,6 +102,7 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 	maxpacms := viper.GetInt("pre-archive-max-configmaps")
 	waitklt := viper.GetBool("kubernetes.wait-kubelet-ready")
 	revprox := viper.GetBool("reverse-proxy") && !viper.GetBool("port-forward")
+	cphelper := viper.GetBool("enable-copy-helper")
 
 	optlog := ""
 	imgps := []string{}
@@ -113,6 +114,9 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 	klog.Infof("kubernetes config: namespace=%s, initimage=%s, dindimage=%s, ready timeout=%s%s", ns, initimg, dindimg, timeout, optlog)
 	if disdind {
 		klog.Infof("docker-in-docker support disabled")
+	}
+	if cphelper {
+		klog.Infof("copy helper enabled")
 	}
 
 	kuburl, err := getKubedockURL()
@@ -137,6 +141,7 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 		MaxPreArchiveConfigMaps: maxpacms,
 		WaitKubeletReady:        waitklt,
 		ReverseProxy:            revprox,
+		EnableCopyHelper:        cphelper,
 	})
 }
 

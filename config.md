@@ -37,6 +37,7 @@ The `server` command is the actual kubedock server, and is the command to start 
 |server|--prune-start / -P|false||Prune all existing kubedock resources before starting|
 |server|--port-forward|false||Open port-forwards for all services|
 |server|--reverse-proxy|false||Reverse proxy all services via 0.0.0.0 on the kubedock host as well|
+|server|--enable-copy-helper|false|ENABLE_COPY_HELPER|Install a copy helper in every container, so copying files to and from containers works without tar or a shell in the image|
 |server|--pre-archive|false||Enable support for copying single files to containers without starting them|
 |server|--pre-archive-max-configmaps|10|PRE_ARCHIVE_MAX_CONFIGMAPS|Maximum number of configmaps --pre-archive creates per container, one per file (0 disables the limit)|
 |server|--annotation||K8S_ANNOTATION_annotation|annotation that need to be added to every k8s resource (key=value)|
