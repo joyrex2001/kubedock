@@ -56,6 +56,7 @@ type instance struct {
 	maxPreArchiveCMs  int
 	waitKubelet       bool
 	holdPorts         bool
+	copyHelper        bool
 	listeners         map[int]net.Listener
 	listenersMu       sync.Mutex
 }
@@ -106,6 +107,11 @@ type Config struct {
 	// its reverse proxies take them over, so they can't be claimed by
 	// anything else in the meantime.
 	ReverseProxy bool
+
+	// EnableCopyHelper installs the kubedock binary in every container, and
+	// uses it, rather than tar and sh in the image, to copy files to and
+	// from containers.
+	EnableCopyHelper bool
 }
 
 // New will return a Backend instance.
@@ -135,5 +141,6 @@ func New(cfg Config) (Backend, error) {
 		maxPreArchiveCMs:  cfg.MaxPreArchiveConfigMaps,
 		waitKubelet:       cfg.WaitKubeletReady,
 		holdPorts:         cfg.ReverseProxy,
+		copyHelper:        cfg.EnableCopyHelper,
 	}, nil
 }

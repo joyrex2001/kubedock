@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/joyrex2001/kubedock/internal/copyhelper"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
 
@@ -742,6 +743,53 @@ func TestAddVolumesAndPreArchives(t *testing.T) {
 		if count != tst.count {
 			t.Errorf("failed test %d - expected %d volume, but got %d", i, tst.count, count)
 		}
+	}
+}
+
+func TestAddCopyHelper(t *testing.T) {
+	tainr := &types.Container{Binds: []string{".:/remote:rw"}}
+	pod := &corev1.Pod{
+		Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "main"}},
+		},
+	}
+	kub := &instance{cli: fake.NewSimpleClientset(), initImage: "kubedock:test", copyHelper: true}
+	if err := kub.addVolumes(tainr, pod); err != nil {
+		t.Fatalf("expected no error but got: %v", err)
+	}
+	if err := kub.addCopyHelper(tainr, pod); err != nil {
+		t.Fatalf("expected no error but got: %v", err)
+	}
+
+	if len(pod.Spec.InitContainers) != 2 {
+		t.Fatalf("expected 2 init containers, but got %d", len(pod.Spec.InitContainers))
+	}
+	helper := pod.Spec.InitContainers[0]
+	if helper.Name != copyhelper.InitContainerName || helper.Image != "kubedock:test" {
+		t.Errorf("unexpected first init container %s with image %s", helper.Name, helper.Image)
+	}
+	if pod.Spec.InitContainers[1].Name != SetupInitContainerName {
+		t.Errorf("expected setup init container after the copy helper, got %s", pod.Spec.InitContainers[1].Name)
+	}
+	if len(helper.VolumeMounts) != 1 || helper.VolumeMounts[0].MountPath != copyhelper.MountPath {
+		t.Errorf("unexpected copy helper mounts %v", helper.VolumeMounts)
+	}
+
+	mounted := false
+	for _, m := range pod.Spec.Containers[0].VolumeMounts {
+		if m.Name == copyhelper.VolumeName && m.MountPath == copyhelper.MountPath {
+			mounted = true
+		}
+	}
+	if !mounted {
+		t.Errorf("copy helper volume not mounted in main container")
+	}
+	if !kub.hasCopyHelper(pod) {
+		t.Errorf("expected pod to have the copy helper")
+	}
+	kub.copyHelper = false
+	if kub.hasCopyHelper(pod) {
+		t.Errorf("expected copy helper to be unused when disabled")
 	}
 }
 

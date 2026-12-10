@@ -21,6 +21,7 @@ import (
 	"k8s.io/klog"
 
 	"github.com/joyrex2001/kubedock/internal/config"
+	"github.com/joyrex2001/kubedock/internal/copyhelper"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/util/exec"
 	"github.com/joyrex2001/kubedock/internal/util/portforward"
@@ -148,6 +149,12 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 
 	if tainr.HasPreArchives() {
 		if err := in.addPreArchives(tainr, pod); err != nil {
+			return DeployFailed, err
+		}
+	}
+
+	if in.copyHelper {
+		if err := in.addCopyHelper(tainr, pod); err != nil {
 			return DeployFailed, err
 		}
 	}
@@ -642,6 +649,46 @@ func (in *instance) addPreArchives(tainr *types.Container, pod *corev1.Pod) erro
 	pod.Spec.InitContainers = []corev1.Container{*initContainer}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, volumes...)
 	pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, mounts...)
+
+	return nil
+}
+
+// addCopyHelper adds an init container that installs the kubedock binary
+// in a volume that is mounted in the main container, so it can be used to
+// copy files to and from the container without depending on tar or a shell
+// in the image. The init container is added in front of the other init
+// containers, as the setup init container only completes after kubedock has
+// copied the volumes into it.
+func (in *instance) addCopyHelper(tainr *types.Container, pod *corev1.Pod) error {
+	pulpol, err := tainr.GetImagePullPolicy()
+	if err != nil {
+		return err
+	}
+	reqlimits, err := tainr.GetResourceRequirements(in.containerTemplate.Resources)
+	if err != nil {
+		return err
+	}
+
+	mount := corev1.VolumeMount{
+		Name:      copyhelper.VolumeName,
+		MountPath: copyhelper.MountPath,
+	}
+
+	container := in.containerTemplate
+	container.Name = copyhelper.InitContainerName
+	container.Image = in.initImage
+	container.ImagePullPolicy = pulpol
+	container.Command = []string{"/usr/local/bin/kubedock", "copy-helper", "install", copyhelper.Binary}
+	container.Args = nil
+	container.Resources = reqlimits
+	container.VolumeMounts = append([]corev1.VolumeMount{}, mount)
+
+	pod.Spec.InitContainers = append([]corev1.Container{container}, pod.Spec.InitContainers...)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, corev1.Volume{
+		Name:         copyhelper.VolumeName,
+		VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}},
+	})
+	pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, mount)
 
 	return nil
 }
