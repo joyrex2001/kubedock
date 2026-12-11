@@ -406,6 +406,8 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 			"Hostname":     "localhost",
 			"ExposedPorts": getConfigExposedPorts(cr, tainr),
 			"Tty":          false,
+			"OpenStdin":    tainr.OpenStdin,
+			"StdinOnce":    tainr.StdinOnce,
 		}
 		res["Created"] = tainr.Created.Format("2006-01-02T15:04:05Z")
 	} else {
