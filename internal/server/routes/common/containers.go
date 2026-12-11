@@ -270,7 +270,16 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 
 	// A kubernetes attach only streams output written after it connects, so
 	// output of a container started by this request is read from its logs.
-	if tainr.Completed || tainr.Stopped || (started && !stdin) {
+	// Without a tty, its stdin goes through an attach of stdin only; with a
+	// tty, input and output stay on one attach.
+	if tainr.Completed || tainr.Stopped || (started && (!stdin || !tty)) {
+		if started && stdin && tainr.Running {
+			go func() {
+				if err := cr.Backend.AttachContainer(tainr, in, nil, nil, false); err != nil {
+					klog.Errorf("attach error: %v", err)
+				}
+			}()
+		}
 		logOpts := backend.LogOptions{Follow: true}
 		if !started {
 			count := uint64(100)
