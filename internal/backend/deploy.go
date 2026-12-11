@@ -61,7 +61,7 @@ func (in *instance) StartContainer(tainr *types.Container) (DeployState, error) 
 			_ = in.GetLogs(tainr, &logOpts, stop, os.Stderr)
 			close(stop)
 		}
-		_ = in.cli.CoreV1().Pods(in.namespace).Delete(context.Background(), tainr.GetPodName(), metav1.DeleteOptions{})
+		in.deletePod(tainr)
 	}
 	return state, err
 }
@@ -205,11 +205,41 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	return state, nil
 }
 
+// containerIDLabel is the label that links a pod to its container.
+const containerIDLabel = "kubedock.containerid"
+
+// podOf returns true if the given pod belongs to the container with the
+// given short id. A pod with the same name that something else created does
+// not carry the label.
+func podOf(pod *corev1.Pod, shortID string) bool {
+	return shortID != "" && pod.Labels[containerIDLabel] == shortID
+}
+
+// deletePod deletes the pod of the given container, if it exists and belongs
+// to the container; a pod with the same name that something else created is
+// left alone.
+func (in *instance) deletePod(tainr *types.Container) {
+	pod, err := in.cli.CoreV1().Pods(in.namespace).Get(context.Background(), tainr.GetPodName(), metav1.GetOptions{})
+	if err != nil {
+		return
+	}
+	if !podOf(pod, tainr.ShortID) {
+		klog.Warningf("not deleting pod %s: it was not created by kubedock for container %s", pod.Name, tainr.ShortID)
+		return
+	}
+	uid := pod.UID
+	_ = in.cli.CoreV1().Pods(in.namespace).Delete(context.Background(), pod.Name, metav1.DeleteOptions{
+		Preconditions: &metav1.Preconditions{UID: &uid},
+	})
+}
+
 // createPod creates the given pod. If a pod with the same name already exists
 // and is being deleted, which is what a stop or kill of the container leaves
 // behind, it waits until that pod is gone and then creates the pod, rather
 // than using a pod that is about to disappear. It returns true if the pod
-// already exists and is not being deleted (a duplicate start request).
+// already exists, belongs to the container and is not being deleted (a
+// duplicate start request); a pod with the same name that something else
+// created is an error.
 func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
 	for try := 0; try <= wait; try++ {
 		_, err := in.cli.CoreV1().Pods(in.namespace).Create(context.Background(), pod, metav1.CreateOptions{})
@@ -227,6 +257,9 @@ func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
 			return false, err
 		}
 		if cur.DeletionTimestamp == nil {
+			if !podOf(cur, pod.Labels[containerIDLabel]) {
+				return false, fmt.Errorf("pod %s already exists and was not created by kubedock for this container", pod.Name)
+			}
 			return true, nil
 		}
 		klog.V(2).Infof("pod %s is being deleted, waiting until it is gone", pod.Name)
