@@ -49,6 +49,7 @@ type Container struct {
 	AutoRemove     bool
 	Tty            bool
 	OpenStdin      bool
+	StdinOnce      bool
 	Created        time.Time
 	Finished       time.Time
 	// Removed is set, with the container locked, when the container is

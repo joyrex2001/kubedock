@@ -345,3 +345,30 @@ func TestGetContainerCreateRequestLabelRequestEphemeralStorage(t *testing.T) {
 		}
 	}
 }
+
+func TestGetContainerCreateRequestStdin(t *testing.T) {
+	tests := []struct {
+		body      string
+		openStdin bool
+		stdinOnce bool
+	}{
+		{body: `{"Image": "alpine"}`},
+		{body: `{"Image": "alpine", "OpenStdin": true}`, openStdin: true},
+		{body: `{"Image": "alpine", "OpenStdin": true, "StdinOnce": true}`, openStdin: true, stdinOnce: true},
+	}
+	for i, tst := range tests {
+		c := &gin.Context{
+			Request: &http.Request{
+				Body: io.NopCloser(strings.NewReader(tst.body)),
+			},
+		}
+		ccr, err := getContainerCreateRequest(c, &common.ContextRouter{})
+		if err != nil {
+			t.Errorf("failed test %d - error creating ContainerCreateRequest: %s", i, err)
+			continue
+		}
+		if ccr.OpenStdin != tst.openStdin || ccr.StdinOnce != tst.stdinOnce {
+			t.Errorf("failed test %d - expected OpenStdin=%t StdinOnce=%t, but got OpenStdin=%t StdinOnce=%t", i, tst.openStdin, tst.stdinOnce, ccr.OpenStdin, ccr.StdinOnce)
+		}
+	}
+}

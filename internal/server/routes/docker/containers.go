@@ -55,6 +55,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		PreArchives:  []types.PreArchive{},
 		Tty:          in.TTY,
 		OpenStdin:    in.OpenStdin,
+		StdinOnce:    in.StdinOnce,
 		AutoRemove:   in.HostConfig.AutoRemove,
 	}
 

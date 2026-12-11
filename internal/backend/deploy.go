@@ -102,6 +102,7 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	container.ImagePullPolicy = pulpol
 	container.TTY = tainr.Tty
 	container.Stdin = tainr.OpenStdin
+	container.StdinOnce = tainr.StdinOnce
 
 	reqlimits, err := tainr.GetResourceRequirements(container.Resources)
 	if err != nil {
