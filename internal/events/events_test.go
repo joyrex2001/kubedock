@@ -2,6 +2,7 @@ package events
 
 import (
 	"testing"
+	"time"
 
 	"github.com/joyrex2001/kubedock/internal/server/filter"
 )
@@ -58,5 +59,51 @@ func TestMatch(t *testing.T) {
 		if filtr.Match(&tst.msg) != tst.match {
 			t.Errorf("failed test %d - unexpected match", i)
 		}
+	}
+}
+
+// TestPublishWhileSubscribing publishes while clients subscribe and leave,
+// as /events requests do while containers are created and started.
+func TestPublishWhileSubscribing(t *testing.T) {
+	events := New()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 1000; i++ {
+			el, id := events.Subscribe()
+			select {
+			case <-el:
+			default:
+			}
+			events.Unsubscribe(id)
+		}
+	}()
+	for {
+		select {
+		case <-done:
+			return
+		default:
+			events.Publish("1234-5678", Container, Start)
+		}
+	}
+}
+
+// TestPublishAfterSubscriberLeft checks that a publish does not block on a
+// subscriber that left without reading its pending message.
+func TestPublishAfterSubscriberLeft(t *testing.T) {
+	events := New()
+	_, id := events.Subscribe()
+	events.Publish("1234-5678", Container, Create) // fills its buffer
+	published := make(chan struct{})
+	go func() {
+		events.Publish("1234-5678", Container, Start) // blocks on the full buffer
+		close(published)
+	}()
+	time.Sleep(100 * time.Millisecond)
+	events.Unsubscribe(id)
+	select {
+	case <-published:
+	case <-time.After(2 * time.Second):
+		t.Fatalf("publish blocked on a subscriber that left")
 	}
 }
