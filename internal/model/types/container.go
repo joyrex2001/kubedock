@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/joyrex2001/kubedock/internal/util/tar"
@@ -61,6 +62,12 @@ type Container struct {
 	lock sync.Mutex
 	// chMu guards StopChannels and AttachChannels.
 	chMu sync.Mutex
+	// statusMu guards Running, Completed, Failed, Finished and ExitCode
+	// between the status updates (UpdateContainerStatus, the exit watch of
+	// an attach) and the requests that read them; see LockStatus.
+	statusMu sync.Mutex
+	// died is set once the die event of the current run is published.
+	died atomic.Bool
 }
 
 // PreArchive contains the path and contents of archives (tar) that need to be
@@ -553,6 +560,31 @@ func (co *Container) Lock() {
 // Unlock releases the lock taken with Lock.
 func (co *Container) Unlock() {
 	co.lock.Unlock()
+}
+
+// LockStatus takes the lock of the status fields that status updates
+// change while other requests read them. A request that also takes the
+// lock of the container (Lock) takes that one first, and does not take it
+// while it holds this one.
+func (co *Container) LockStatus() {
+	co.statusMu.Lock()
+}
+
+// UnlockStatus releases the lock taken with LockStatus.
+func (co *Container) UnlockStatus() {
+	co.statusMu.Unlock()
+}
+
+// MarkDied returns true the first time it is called after the container was
+// started (see ResetDied): the die event of a run is published once, also
+// when its exit is seen by more than one request.
+func (co *Container) MarkDied() bool {
+	return co.died.CompareAndSwap(false, true)
+}
+
+// ResetDied is called when the container starts a new run.
+func (co *Container) ResetDied() {
+	co.died.Store(false)
 }
 
 // ConnectNetwork will attach a network to the container.

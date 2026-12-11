@@ -121,7 +121,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Create)
+	common.PublishContainerEvent(cr, tainr, events.Create)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"Id":       tainr.ID,
@@ -148,8 +148,12 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 				c.Data(http.StatusOK, "application/json", []byte("0"))
 				return
 			}
-			if tainr.Stopped || tainr.Killed || tainr.Completed || tainr.Failed {
-				c.Data(http.StatusOK, "application/json", []byte(strconv.Itoa(tainr.ExitCode)))
+			tainr.LockStatus()
+			exited := tainr.Stopped || tainr.Killed || tainr.Completed || tainr.Failed
+			code := tainr.ExitCode
+			tainr.UnlockStatus()
+			if exited {
+				c.Data(http.StatusOK, "application/json", []byte(strconv.Itoa(code)))
 				return
 			}
 		}
@@ -178,7 +182,7 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
-		cr.Events.Publish(tainr.ID, events.Container, events.Die)
+		common.PublishDie(cr, tainr)
 	}
 
 	if err := cr.DB.DeleteContainer(tainr); err != nil {
@@ -277,6 +281,8 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 		"Names": names,
 	}
 	common.UpdateContainerStatus(cr, tainr)
+	tainr.LockStatus()
+	defer tainr.UnlockStatus()
 	if detail {
 		res["State"] = gin.H{
 			"Health": gin.H{

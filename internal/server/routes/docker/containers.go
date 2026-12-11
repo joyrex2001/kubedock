@@ -112,7 +112,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Create)
+	common.PublishContainerEvent(cr, tainr, events.Create)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"Id":       tainr.ID,
@@ -223,10 +223,12 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 		}
 	}
 
+	tainr.LockStatus()
 	res := gin.H{"StatusCode": tainr.ExitCode}
 	if tainr.Failed {
 		res["Error"] = gin.H{"Message": "container failed"}
 	}
+	tainr.UnlockStatus()
 	if err := json.NewEncoder(w).Encode(res); err != nil {
 		klog.Warningf("error writing wait response: %s", err)
 	}
@@ -238,14 +240,19 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 // With condition removed, an exited container with AutoRemove set is removed
 // once attached clients have read its output.
 func waitConditionMet(cr *common.ContextRouter, tainr *types.Container, cond string) bool {
+	// released before removeContainer, which takes the lock of the container
+	tainr.LockStatus()
 	exited := tainr.Completed || tainr.Failed || tainr.Stopped || tainr.Killed
+	running := tainr.Running
+	finished := tainr.Finished
+	tainr.UnlockStatus()
 	switch cond {
 	case "not-running":
-		return exited || !tainr.Running
+		return exited || !running
 	case "next-exit":
 		return exited
 	}
-	attached := len(tainr.AttachChannels) > 0 && time.Since(tainr.Finished) < autoRemoveAttachGrace
+	attached := len(tainr.AttachChannels) > 0 && time.Since(finished) < autoRemoveAttachGrace
 	if exited && tainr.AutoRemove && !attached {
 		if err := removeContainer(cr, tainr); err != nil {
 			klog.Warningf("error auto-removing container %s: %s", tainr.ShortID, err)
@@ -288,7 +295,7 @@ func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
-		cr.Events.Publish(tainr.ID, events.Container, events.Die)
+		common.PublishDie(cr, tainr)
 	}
 
 	if err := cr.DB.DeleteContainer(tainr); err != nil {
@@ -382,6 +389,10 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 	}
 	if detail {
 		common.UpdateContainerStatus(cr, tainr)
+	}
+	tainr.LockStatus()
+	defer tainr.UnlockStatus()
+	if detail {
 		res["State"] = gin.H{
 			"Health": gin.H{
 				"Status": tainr.StatusString(),

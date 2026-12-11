@@ -13,13 +13,19 @@ import (
 type Events interface {
 	Subscribe() (<-chan Message, string)
 	Unsubscribe(string)
-	Publish(string, string, string)
+	Publish(id, typ, action string, attributes map[string]string)
 }
 
 // instance is the internal representation of the Events object.
 type instance struct {
 	mu        sync.Mutex
-	observers map[string]chan Message
+	observers map[string]*observer
+}
+
+// observer is a subscriber; done is closed when it unsubscribes.
+type observer struct {
+	ch   chan Message
+	done chan struct{}
 }
 
 var singleton *instance
@@ -29,18 +35,28 @@ var once sync.Once
 func New() Events {
 	once.Do(func() {
 		singleton = &instance{}
-		singleton.observers = map[string]chan Message{}
+		singleton.observers = map[string]*observer{}
 	})
 	return singleton
 }
 
-// Publish will publish an event for given resource id and type for given action.
-func (e *instance) Publish(id, typ, action string) {
-	msg := Message{ID: id, Type: typ, Action: action}
+// Publish will publish an event for given resource id and type for given
+// action, with the given attributes.
+func (e *instance) Publish(id, typ, action string, attributes map[string]string) {
+	msg := Message{ID: id, Type: typ, Action: action, Attributes: attributes}
 	msg.Time = time.Now().Unix()
 	msg.TimeNano = time.Now().UnixNano()
+	e.mu.Lock()
+	obs := make([]*observer, 0, len(e.observers))
 	for _, ob := range e.observers {
-		ob <- msg
+		obs = append(obs, ob)
+	}
+	e.mu.Unlock()
+	for _, ob := range obs {
+		select {
+		case ob.ch <- msg:
+		case <-ob.done:
+		}
 	}
 }
 
@@ -49,11 +65,11 @@ func (e *instance) Publish(id, typ, action string) {
 func (e *instance) Subscribe() (<-chan Message, string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	out := make(chan Message, 1)
+	ob := &observer{ch: make(chan Message, 1), done: make(chan struct{})}
 	id := stringid.GenerateRandomID()
-	e.observers[id] = out
+	e.observers[id] = ob
 	klog.V(5).Infof("subscribing %s to events", id)
-	return out, id
+	return ob.ch, id
 }
 
 // Unsubscribe will unsubscribe given subscriber id from the events.
@@ -61,7 +77,10 @@ func (e *instance) Unsubscribe(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	klog.V(5).Infof("unsubscribing %s from events", id)
-	delete(e.observers, id)
+	if ob, ok := e.observers[id]; ok {
+		close(ob.done)
+		delete(e.observers, id)
+	}
 }
 
 // Match will match given event filter conditions.
@@ -69,6 +88,13 @@ func (m *Message) Match(typ string, key string, val string) (bool, error) {
 	klog.V(5).Infof("match %s: %s = %s", typ, key, val)
 	if typ == Type {
 		return m.Type == key, nil
+	}
+	if typ == Label {
+		v, ok := m.Attributes[key]
+		if val == "" {
+			return ok, nil
+		}
+		return ok && v == val, nil
 	}
 	if m.Type == typ {
 		return m.ID == key, nil
