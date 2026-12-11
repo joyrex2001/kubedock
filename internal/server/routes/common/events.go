@@ -51,20 +51,25 @@ func PublishDie(cr *ContextRouter, tainr *types.Container) {
 func waitExit(cr *ContextRouter, tainr *types.Container) {
 	for i := 0; i < waitExitTries; i++ {
 		tainr.Lock()
+		tainr.LockStatus()
 		if tainr.Removed || !tainr.Running || tainr.Completed {
+			tainr.UnlockStatus()
 			tainr.Unlock()
 			return
 		}
 		state, err := cr.Backend.GetContainerStatus(tainr)
-		if err == nil && state == backend.DeployCompleted {
+		exited := err == nil && state == backend.DeployCompleted
+		if exited {
 			tainr.Finished = time.Now()
 			tainr.Completed = true
 			tainr.Running = false
-			tainr.Unlock()
+		}
+		tainr.UnlockStatus()
+		tainr.Unlock()
+		if exited {
 			PublishDie(cr, tainr)
 			return
 		}
-		tainr.Unlock()
 		if err != nil {
 			return
 		}

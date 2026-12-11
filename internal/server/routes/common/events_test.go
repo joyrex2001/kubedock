@@ -124,3 +124,39 @@ func TestWaitExit(t *testing.T) {
 		t.Errorf("expected no event for a running container, got %v", got)
 	}
 }
+
+// The exit watch of an attach and the status updates of wait and inspect
+// requests change the status of the same container at the same time: no
+// data race, and one die event.
+func TestWaitExitConcurrentStatusUpdates(t *testing.T) {
+	defer func(d time.Duration) { waitExitInterval = d }(waitExitInterval)
+	waitExitInterval = time.Millisecond
+	rec := &recorder{}
+	states := []backend.DeployState{}
+	for i := 0; i < 10; i++ {
+		states = append(states, backend.DeployRunning)
+	}
+	kub := &statusBackend{states: append(states, backend.DeployCompleted)}
+	cr := &ContextRouter{Events: rec, Backend: kub, Limiter: rate.NewLimiter(rate.Inf, 0)}
+	tainr := &types.Container{ID: "1234", Running: true}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() { defer wg.Done(); waitExit(cr, tainr) }()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 30; i++ {
+			UpdateContainerStatus(cr, tainr)
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	wg.Wait()
+	tainr.LockStatus()
+	completed, running := tainr.Completed, tainr.Running
+	tainr.UnlockStatus()
+	if !completed || running {
+		t.Errorf("expected the container completed, but got completed=%t running=%t", completed, running)
+	}
+	if got := rec.actions(); len(got) != 1 || got[0] != events.Die {
+		t.Errorf("expected one die event, but got %v", got)
+	}
+}

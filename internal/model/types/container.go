@@ -62,6 +62,10 @@ type Container struct {
 	lock sync.Mutex
 	// chMu guards StopChannels and AttachChannels.
 	chMu sync.Mutex
+	// statusMu guards Running, Completed, Failed, Finished and ExitCode
+	// between the status updates (UpdateContainerStatus, the exit watch of
+	// an attach) and the requests that read them; see LockStatus.
+	statusMu sync.Mutex
 	// died is set once the die event of the current run is published.
 	died atomic.Bool
 }
@@ -556,6 +560,19 @@ func (co *Container) Lock() {
 // Unlock releases the lock taken with Lock.
 func (co *Container) Unlock() {
 	co.lock.Unlock()
+}
+
+// LockStatus takes the lock of the status fields that status updates
+// change while other requests read them. A request that also takes the
+// lock of the container (Lock) takes that one first, and does not take it
+// while it holds this one.
+func (co *Container) LockStatus() {
+	co.statusMu.Lock()
+}
+
+// UnlockStatus releases the lock taken with LockStatus.
+func (co *Container) UnlockStatus() {
+	co.statusMu.Unlock()
 }
 
 // MarkDied returns true the first time it is called after the container was

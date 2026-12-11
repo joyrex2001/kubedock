@@ -50,6 +50,8 @@ func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 // UpdateContainerStatus will check if the started container is finished and will
 // update the container database record accordingly.
 func UpdateContainerStatus(cr *ContextRouter, tainr *types.Container) {
+	tainr.LockStatus()
+	defer tainr.UnlockStatus()
 	if tainr.Completed || !tainr.Running {
 		return
 	}
