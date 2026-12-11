@@ -79,7 +79,17 @@ func Main() {
 				run(ctx, kub)
 			},
 			OnStoppedLeading: func() {
-				klog.V(3).Infof("lost lock on namespace %s", viper.GetString("kubernetes.namespace"))
+				if ctx.Err() != nil {
+					// shutting down: exitHandler released the lock and
+					// cleans up
+					klog.V(3).Infof("released lock on namespace %s", viper.GetString("kubernetes.namespace"))
+					return
+				}
+				// The lock could not be renewed in time, and another
+				// instance may take it. Stop serving: the api server
+				// keeps running when the context of run is cancelled.
+				klog.Errorf("lost lock on namespace %s, exiting", viper.GetString("kubernetes.namespace"))
+				lostLock(kub)
 			},
 			OnNewLeader: func(identity string) {
 				klog.V(3).Infof("new leader elected: %s", identity)
@@ -234,6 +244,28 @@ func exitHandler(kub backend.Backend, cancel context.CancelFunc) {
 		os.Exit(c)
 	}()
 }
+
+// lostLock removes the resources of this instance, as on exit, but waits at
+// most lostLockCleanup for that, as the api server may be unreachable, and
+// exits.
+func lostLock(kub backend.Backend) {
+	done := make(chan struct{})
+	go func() {
+		if err := kub.DeleteWithKubedockID(config.InstanceID); err != nil {
+			klog.Errorf("error pruning resources: %s", err)
+		}
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(lostLockCleanup):
+		klog.Errorf("timeout pruning resources")
+	}
+	os.Exit(1)
+}
+
+// lostLockCleanup is how long lostLock waits for the clean up.
+const lostLockCleanup = 10 * time.Second
 
 // getExitCode will map signal to a meaningfull exit code.
 func getExitCode(sig os.Signal) int {
