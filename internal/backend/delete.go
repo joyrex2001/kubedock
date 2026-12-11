@@ -103,11 +103,13 @@ func (in *instance) DeleteContainersOlderThan(keepmax time.Duration) error {
 	for _, pod := range pods.Items {
 		if in.isOlderThan(pod.ObjectMeta, keepmax) {
 			klog.V(3).Infof("deleting pod: %s", pod.Name)
-			if err := in.deleteServices("kubedock.containerid=" + pod.Name); err != nil {
-				klog.Errorf("error deleting services: %s", err)
-			}
-			if err := in.deleteConfigMaps("kubedock.containerid=" + pod.Name); err != nil {
-				klog.Errorf("error deleting configmaps: %s", err)
+			if id := pod.Labels["kubedock.containerid"]; id != "" {
+				if err := in.deleteServices("kubedock.containerid=" + id); err != nil {
+					klog.Errorf("error deleting services: %s", err)
+				}
+				if err := in.deleteConfigMaps("kubedock.containerid=" + id); err != nil {
+					klog.Errorf("error deleting configmaps: %s", err)
+				}
 			}
 			if err := in.cli.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name, metav1.DeleteOptions{}); err != nil {
 				return err
