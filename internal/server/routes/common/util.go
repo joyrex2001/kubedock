@@ -13,6 +13,7 @@ import (
 // in the database.
 func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 	tainr.ExitCode = 0
+	tainr.ResetDied()
 	state, err := cr.Backend.StartContainer(tainr)
 	if err != nil {
 		return err
@@ -65,5 +66,6 @@ func UpdateContainerStatus(cr *ContextRouter, tainr *types.Container) {
 		tainr.Finished = time.Now()
 		tainr.Completed = true
 		tainr.Running = false
+		PublishDie(cr, tainr)
 	}
 }

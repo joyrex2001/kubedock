@@ -55,7 +55,7 @@ func ContainerStart(cr *ContextRouter, c *gin.Context) {
 		klog.Warningf("container %s already running", id)
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Start)
+	PublishContainerEvent(cr, tainr, events.Start)
 
 	c.Writer.WriteHeader(http.StatusNoContent)
 }
@@ -148,7 +148,7 @@ func ContainerStop(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Die)
+	PublishDie(cr, tainr)
 
 	c.Writer.WriteHeader(http.StatusNoContent)
 }
@@ -204,7 +204,7 @@ func ContainerKill(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Die)
+	PublishDie(cr, tainr)
 
 	c.Writer.WriteHeader(http.StatusNoContent)
 }
@@ -266,7 +266,15 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 	tainr.AddAttachChannel(stop)
 
 	defer tainr.SignalDetach()
-	defer cr.Events.Publish(tainr.ID, events.Container, events.Detach)
+	defer PublishContainerEvent(cr, tainr, events.Detach)
+	// unless a detach, stop or remove ended the stream, it ended because the
+	// container exited: publish its die event
+	stopped := false
+	defer func() {
+		if !stopped {
+			go waitExit(cr, tainr)
+		}
+	}()
 
 	// A kubernetes attach only streams output written after it connects, so
 	// output of a container started by this request is read from its logs.
@@ -284,6 +292,11 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 			if err := cr.Backend.GetLogs(tainr, &logOpts, stop, out); err != nil {
 				klog.V(3).Infof("error retrieving logs: %s", err)
 			}
+		}
+		select {
+		case <-stop:
+			stopped = true
+		default:
 		}
 		return
 	}
@@ -327,6 +340,7 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 	// Wait until container detach or attach completes
 	select {
 	case <-stop:
+		stopped = true
 		klog.Infof("detach signal received for container %s", tainr.ID)
 	case <-attachDone:
 		klog.Infof("attach session finished for container %s", tainr.ID)

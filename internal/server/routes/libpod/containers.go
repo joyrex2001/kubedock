@@ -121,7 +121,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(tainr.ID, events.Container, events.Create)
+	common.PublishContainerEvent(cr, tainr, events.Create)
 
 	c.JSON(http.StatusCreated, gin.H{
 		"Id":       tainr.ID,
@@ -178,7 +178,7 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
-		cr.Events.Publish(tainr.ID, events.Container, events.Die)
+		common.PublishDie(cr, tainr)
 	}
 
 	if err := cr.DB.DeleteContainer(tainr); err != nil {

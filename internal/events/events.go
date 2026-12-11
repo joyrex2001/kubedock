@@ -13,7 +13,7 @@ import (
 type Events interface {
 	Subscribe() (<-chan Message, string)
 	Unsubscribe(string)
-	Publish(string, string, string)
+	Publish(id, typ, action string, attributes map[string]string)
 }
 
 // instance is the internal representation of the Events object.
@@ -40,9 +40,10 @@ func New() Events {
 	return singleton
 }
 
-// Publish will publish an event for given resource id and type for given action.
-func (e *instance) Publish(id, typ, action string) {
-	msg := Message{ID: id, Type: typ, Action: action}
+// Publish will publish an event for given resource id and type for given
+// action, with the given attributes.
+func (e *instance) Publish(id, typ, action string, attributes map[string]string) {
+	msg := Message{ID: id, Type: typ, Action: action, Attributes: attributes}
 	msg.Time = time.Now().Unix()
 	msg.TimeNano = time.Now().UnixNano()
 	e.mu.Lock()
@@ -87,6 +88,13 @@ func (m *Message) Match(typ string, key string, val string) (bool, error) {
 	klog.V(5).Infof("match %s: %s = %s", typ, key, val)
 	if typ == Type {
 		return m.Type == key, nil
+	}
+	if typ == Label {
+		v, ok := m.Attributes[key]
+		if val == "" {
+			return ok, nil
+		}
+		return ok && v == val, nil
 	}
 	if m.Type == typ {
 		return m.ID == key, nil
