@@ -137,6 +137,10 @@ func NetworksConnect(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !common.LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 
 	tainr.ConnectNetwork(netw.ID)
 	n := len(tainr.NetworkAliases)
@@ -174,6 +178,10 @@ func NetworksDisconnect(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !common.LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 	if netw.IsPredefined() {
 		httputil.Error(c, http.StatusInternalServerError, fmt.Errorf("can not disconnect from predefined network"))
 		return

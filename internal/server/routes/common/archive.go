@@ -55,10 +55,15 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
+	if !LockContainer(c, tainr) {
+		return
+	}
 	if !tainr.Running && !tainr.Completed && cr.Config.PreArchive && tar.IsSingleFileArchive(archive) {
 		tainr.PreArchives = append(tainr.PreArchives, types.PreArchive{Path: path, Archive: archive})
 		klog.V(2).Infof("adding prearchive: %v", tainr.PreArchives)
-		if err := cr.DB.SaveContainer(tainr); err != nil {
+		err := cr.DB.SaveContainer(tainr)
+		tainr.Unlock()
+		if err != nil {
 			httputil.Error(c, http.StatusInternalServerError, err)
 			return
 		}
@@ -70,10 +75,12 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 
 	if !tainr.Running && !tainr.Completed && !cr.Config.PreArchive {
 		if err := StartContainer(cr, tainr); err != nil {
+			tainr.Unlock()
 			httputil.Error(c, http.StatusInternalServerError, err)
 			return
 		}
 	}
+	tainr.Unlock()
 
 	reader, writer := io.Pipe()
 	go func() {

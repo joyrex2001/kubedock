@@ -275,6 +275,12 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 
 // removeContainer will delete the container from kubernetes and the database.
 func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
+	tainr.Lock()
+	defer tainr.Unlock()
+	if tainr.Removed {
+		return fmt.Errorf("container %s not found", tainr.ID)
+	}
+
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
@@ -285,7 +291,11 @@ func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
 		cr.Events.Publish(tainr.ID, events.Container, events.Die)
 	}
 
-	return cr.DB.DeleteContainer(tainr)
+	if err := cr.DB.DeleteContainer(tainr); err != nil {
+		return err
+	}
+	tainr.Removed = true
+	return nil
 }
 
 // ContainerInfo - return low-level information about a container.

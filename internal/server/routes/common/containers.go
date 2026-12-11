@@ -13,8 +13,22 @@ import (
 
 	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/events"
+	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/server/httputil"
 )
+
+// LockContainer locks the given container (see types.Container.Lock). If the
+// container was removed while the request waited for the lock, it responds
+// with a 404 and returns false; otherwise the caller must Unlock it.
+func LockContainer(c *gin.Context, tainr *types.Container) bool {
+	tainr.Lock()
+	if tainr.Removed {
+		tainr.Unlock()
+		httputil.Error(c, http.StatusNotFound, fmt.Errorf("container %s not found", tainr.ID))
+		return false
+	}
+	return true
+}
 
 // ContainerStart - start a container.
 // https://docs.docker.com/engine/api/v1.41/#operation/ContainerStart
@@ -28,6 +42,10 @@ func ContainerStart(cr *ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 	if !tainr.Running && !tainr.Completed {
 		if err := StartContainer(cr, tainr); err != nil {
 			httputil.Error(c, http.StatusInternalServerError, err)
@@ -54,6 +72,10 @@ func ContainerRestart(cr *ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 
 	ts := c.Query("t")
 	t, _ := strconv.Atoi(ts)
@@ -103,6 +125,10 @@ func ContainerStop(cr *ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 
 	tainr.SignalDetach()
 	tainr.SignalStop()
@@ -155,6 +181,11 @@ func ContainerKill(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
+	if !LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
+
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
@@ -205,14 +236,19 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
+	if !LockContainer(c, tainr) {
+		return
+	}
 	started := false
 	if !tainr.Running && !tainr.Completed {
 		if err := StartContainer(cr, tainr); err != nil {
+			tainr.Unlock()
 			httputil.Error(c, http.StatusInternalServerError, err)
 			return
 		}
 		started = true
 	}
+	tainr.Unlock()
 
 	r := c.Request
 	w := c.Writer
@@ -325,6 +361,10 @@ func ContainerRename(cr *ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 	name := c.Query("name")
 	if _, err := cr.DB.GetContainerByName(name); err == nil {
 		httputil.Error(c, http.StatusConflict, fmt.Errorf("name `%s` already in used", name))

@@ -51,6 +51,14 @@ type Container struct {
 	OpenStdin      bool
 	Created        time.Time
 	Finished       time.Time
+	// Removed is set, with the container locked, when the container is
+	// removed. A request that got the container before it was removed
+	// checks it after taking the lock.
+	Removed bool
+
+	// lock serializes the requests that change the state of the container
+	// (start, stop, kill, restart, remove); see Lock.
+	lock sync.Mutex
 	// chMu guards StopChannels and AttachChannels.
 	chMu sync.Mutex
 }
@@ -532,6 +540,19 @@ func (co *Container) SignalDetach() {
 		stop <- struct{}{}
 		close(stop)
 	}
+}
+
+// Lock takes the lock that serializes the requests that change the state of
+// the container: one of them at a time runs, and a start that is still
+// waiting for its pod is not overtaken by a stop or a remove of the same
+// container. After taking the lock, check Removed.
+func (co *Container) Lock() {
+	co.lock.Lock()
+}
+
+// Unlock releases the lock taken with Lock.
+func (co *Container) Unlock() {
+	co.lock.Unlock()
 }
 
 // ConnectNetwork will attach a network to the container.
