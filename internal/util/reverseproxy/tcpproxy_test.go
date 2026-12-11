@@ -231,3 +231,58 @@ func TestProxyWithListener(t *testing.T) {
 	stopP <- struct{}{}
 	stopS <- struct{}{}
 }
+
+// TestProxyClientClose checks that the container sees the end of input when
+// the client closes its side, and that its reply still reaches the client.
+func TestProxyClientClose(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:30891")
+	if err != nil {
+		t.Fatalf("unexpected error listening: %s", err)
+	}
+	defer l.Close()
+	got := make(chan string, 1)
+	go func() {
+		for {
+			// the proxy also connects to check that the container listens
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer conn.Close()
+				in, _ := io.ReadAll(conn)
+				if len(in) > 0 {
+					got <- string(in)
+					conn.Write([]byte("bye\n"))
+				}
+			}()
+		}
+	}()
+
+	stopP := make(chan struct{}, 1)
+	defer func() { stopP <- struct{}{} }()
+	if err := Proxy(Request{LocalPort: 30890, RemoteIP: "127.0.0.1", RemotePort: 30891, StopCh: stopP, MaxRetry: 2}); err != nil {
+		t.Fatalf("unexpected error starting proxy: %s", err)
+	}
+
+	conn, err := net.Dial("tcp", "127.0.0.1:30890")
+	if err != nil {
+		t.Fatalf("unexpected error calling the proxy: %s", err)
+	}
+	defer conn.Close()
+	conn.Write([]byte("hello"))
+	conn.(*net.TCPConn).CloseWrite()
+
+	select {
+	case in := <-got:
+		if in != "hello" {
+			t.Errorf("expected the container to read hello, got %q", in)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("the container did not see the end of input after the client closed")
+	}
+	conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if res, err := bufio.NewReader(conn).ReadString('\n'); err != nil || res != "bye\n" {
+		t.Errorf("expected the reply after the client closed, got %q, %v", res, err)
+	}
+}
