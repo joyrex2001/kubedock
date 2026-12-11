@@ -49,6 +49,7 @@ type Container struct {
 	AutoRemove     bool
 	Tty            bool
 	OpenStdin      bool
+	StdinOnce      bool
 	Created        time.Time
 	Finished       time.Time
 	// Removed is set, with the container locked, when the container is
@@ -526,6 +527,13 @@ func (co *Container) AddAttachChannel(stop chan struct{}) {
 	co.chMu.Lock()
 	defer co.chMu.Unlock()
 	co.AttachChannels = append(co.AttachChannels, stop)
+}
+
+// HasAttachChannels returns whether a client is attached to the container.
+func (co *Container) HasAttachChannels() bool {
+	co.chMu.Lock()
+	defer co.chMu.Unlock()
+	return len(co.AttachChannels) > 0
 }
 
 // SignalDetach will signal all attach channels. Each channel is signalled

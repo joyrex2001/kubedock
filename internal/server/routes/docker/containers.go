@@ -55,6 +55,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		PreArchives:  []types.PreArchive{},
 		Tty:          in.TTY,
 		OpenStdin:    in.OpenStdin,
+		StdinOnce:    in.StdinOnce,
 		AutoRemove:   in.HostConfig.AutoRemove,
 	}
 
@@ -245,7 +246,7 @@ func waitConditionMet(cr *common.ContextRouter, tainr *types.Container, cond str
 	case "next-exit":
 		return exited
 	}
-	attached := len(tainr.AttachChannels) > 0 && time.Since(tainr.Finished) < autoRemoveAttachGrace
+	attached := tainr.HasAttachChannels() && time.Since(tainr.Finished) < autoRemoveAttachGrace
 	if exited && tainr.AutoRemove && !attached {
 		if err := removeContainer(cr, tainr); err != nil {
 			klog.Warningf("error auto-removing container %s: %s", tainr.ShortID, err)
@@ -405,6 +406,8 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 			"Hostname":     "localhost",
 			"ExposedPorts": getConfigExposedPorts(cr, tainr),
 			"Tty":          false,
+			"OpenStdin":    tainr.OpenStdin,
+			"StdinOnce":    tainr.StdinOnce,
 		}
 		res["Created"] = tainr.Created.Format("2006-01-02T15:04:05Z")
 	} else {

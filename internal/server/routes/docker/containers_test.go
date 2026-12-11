@@ -9,6 +9,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/server/routes/common"
 )
@@ -342,6 +343,59 @@ func TestGetContainerCreateRequestLabelRequestEphemeralStorage(t *testing.T) {
 		}
 		if ccr.Labels[types.LabelRequestEphemeralStorage] != cr.Config.RequestEphemeralStorage {
 			t.Errorf("failed test %d - expected %s, but got %s", i, tst.expected, ccr.Labels[types.LabelRequestEphemeralStorage])
+		}
+	}
+}
+
+func TestGetContainerCreateRequestStdin(t *testing.T) {
+	tests := []struct {
+		body      string
+		openStdin bool
+		stdinOnce bool
+	}{
+		{body: `{"Image": "alpine"}`},
+		{body: `{"Image": "alpine", "OpenStdin": true}`, openStdin: true},
+		{body: `{"Image": "alpine", "OpenStdin": true, "StdinOnce": true}`, openStdin: true, stdinOnce: true},
+	}
+	for i, tst := range tests {
+		c := &gin.Context{
+			Request: &http.Request{
+				Body: io.NopCloser(strings.NewReader(tst.body)),
+			},
+		}
+		ccr, err := getContainerCreateRequest(c, &common.ContextRouter{})
+		if err != nil {
+			t.Errorf("failed test %d - error creating ContainerCreateRequest: %s", i, err)
+			continue
+		}
+		if ccr.OpenStdin != tst.openStdin || ccr.StdinOnce != tst.stdinOnce {
+			t.Errorf("failed test %d - expected OpenStdin=%t StdinOnce=%t, but got OpenStdin=%t StdinOnce=%t", i, tst.openStdin, tst.stdinOnce, ccr.OpenStdin, ccr.StdinOnce)
+		}
+	}
+}
+
+func TestGetContainerInfoStdin(t *testing.T) {
+	tests := []struct {
+		openStdin bool
+		stdinOnce bool
+	}{
+		{openStdin: false, stdinOnce: false},
+		{openStdin: true, stdinOnce: false},
+		{openStdin: true, stdinOnce: true},
+	}
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	for i, tst := range tests {
+		tainr := &types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit", OpenStdin: tst.openStdin, StdinOnce: tst.stdinOnce}
+		res := getContainerInfo(&common.ContextRouter{DB: db}, tainr, true)
+		cfg, ok := res["Config"].(gin.H)
+		if !ok {
+			t.Fatalf("failed test %d - no Config in %v", i, res)
+		}
+		if cfg["OpenStdin"] != tst.openStdin || cfg["StdinOnce"] != tst.stdinOnce {
+			t.Errorf("failed test %d - expected OpenStdin=%t StdinOnce=%t, but got OpenStdin=%v StdinOnce=%v", i, tst.openStdin, tst.stdinOnce, cfg["OpenStdin"], cfg["StdinOnce"])
 		}
 	}
 }
