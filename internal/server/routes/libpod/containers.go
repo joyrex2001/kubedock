@@ -166,6 +166,10 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if !common.LockContainer(c, tainr) {
+		return
+	}
+	defer tainr.Unlock()
 
 	tainr.SignalDetach()
 	tainr.SignalStop()
@@ -185,6 +189,7 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 		})
 		return
 	}
+	tainr.Removed = true
 
 	c.JSON(http.StatusOK, []gin.H{})
 }
