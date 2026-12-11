@@ -494,18 +494,15 @@ func TestWatchDeleteContainer(t *testing.T) {
 		t.Errorf("unexpected timeout")
 	}
 
+	// the pod is gone: there is no delete to wait for
 	start = time.Now()
 	delch, err = kub.WatchDeleteContainer(tainr)
 	if err != nil {
 		t.Errorf("unexpected error: %s", err)
 	}
-	err = kub.DeleteContainer(tainr)
-	if err != nil {
-		t.Errorf("unexpected error: %s", err)
-	}
 	<-delch
-	if time.Since(start) < time.Second {
-		t.Errorf("expected timeout, but no timeout occurred")
+	if time.Since(start) >= time.Second {
+		t.Errorf("expected no wait for a container without a pod")
 	}
 }
 
