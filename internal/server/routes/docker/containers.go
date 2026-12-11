@@ -246,7 +246,7 @@ func waitConditionMet(cr *common.ContextRouter, tainr *types.Container, cond str
 	case "next-exit":
 		return exited
 	}
-	attached := len(tainr.AttachChannels) > 0 && time.Since(tainr.Finished) < autoRemoveAttachGrace
+	attached := tainr.HasAttachChannels() && time.Since(tainr.Finished) < autoRemoveAttachGrace
 	if exited && tainr.AutoRemove && !attached {
 		if err := removeContainer(cr, tainr); err != nil {
 			klog.Warningf("error auto-removing container %s: %s", tainr.ShortID, err)

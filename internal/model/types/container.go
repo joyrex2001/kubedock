@@ -529,6 +529,13 @@ func (co *Container) AddAttachChannel(stop chan struct{}) {
 	co.AttachChannels = append(co.AttachChannels, stop)
 }
 
+// HasAttachChannels returns whether a client is attached to the container.
+func (co *Container) HasAttachChannels() bool {
+	co.chMu.Lock()
+	defer co.chMu.Unlock()
+	return len(co.AttachChannels) > 0
+}
+
 // SignalDetach will signal all attach channels. Each channel is signalled
 // by one call only, also when several requests detach at once.
 func (co *Container) SignalDetach() {

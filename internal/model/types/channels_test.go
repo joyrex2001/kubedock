@@ -50,3 +50,24 @@ func TestAttachChannelsConcurrent(t *testing.T) {
 		}
 	}
 }
+
+// A wait request checks for attached clients while an attach request adds
+// and signals its channel.
+func TestHasAttachChannelsConcurrent(t *testing.T) {
+	co := &Container{}
+	const n = 50
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			co.AddAttachChannel(make(chan struct{}, 1))
+			co.SignalDetach()
+		}()
+		go func() { defer wg.Done(); co.HasAttachChannels() }()
+	}
+	wg.Wait()
+	if co.HasAttachChannels() {
+		t.Errorf("attach channels left after every client detached")
+	}
+}
