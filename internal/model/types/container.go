@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/joyrex2001/kubedock/internal/util/tar"
@@ -50,6 +51,8 @@ type Container struct {
 	OpenStdin      bool
 	Created        time.Time
 	Finished       time.Time
+	// chMu guards StopChannels and AttachChannels.
+	chMu sync.Mutex
 }
 
 // PreArchive contains the path and contents of archives (tar) that need to be
@@ -491,38 +494,44 @@ func (co *Container) HasPreArchives() bool {
 // AddStopChannel will add channels that should be notified when
 // SignalStop is called.
 func (co *Container) AddStopChannel(stop chan struct{}) {
-	if co.StopChannels == nil {
-		co.StopChannels = []chan struct{}{}
-	}
+	co.chMu.Lock()
+	defer co.chMu.Unlock()
 	co.StopChannels = append(co.StopChannels, stop)
 }
 
-// SignalStop will signal all stop channels.
+// SignalStop will signal all stop channels. Each channel is signalled by
+// one call only, also when several requests stop the container at once.
 func (co *Container) SignalStop() {
-	for _, stop := range co.StopChannels {
+	co.chMu.Lock()
+	chans := co.StopChannels
+	co.StopChannels = []chan struct{}{}
+	co.chMu.Unlock()
+	for _, stop := range chans {
 		stop <- struct{}{}
 		close(stop)
 	}
-	co.StopChannels = []chan struct{}{}
 }
 
 // AddAttachChannel will add channels that should be notified when
 // SignalDetach is called.
 func (co *Container) AddAttachChannel(stop chan struct{}) {
-	if co.AttachChannels == nil {
-		co.AttachChannels = []chan struct{}{}
-	}
+	co.chMu.Lock()
+	defer co.chMu.Unlock()
 	co.AttachChannels = append(co.AttachChannels, stop)
 }
 
-// SignalDetach will signal all stop channels.
+// SignalDetach will signal all attach channels. Each channel is signalled
+// by one call only, also when several requests detach at once.
 func (co *Container) SignalDetach() {
 	klog.Infof("Detaching container: %s", co.ID)
-	for _, stop := range co.AttachChannels {
+	co.chMu.Lock()
+	chans := co.AttachChannels
+	co.AttachChannels = []chan struct{}{}
+	co.chMu.Unlock()
+	for _, stop := range chans {
 		stop <- struct{}{}
 		close(stop)
 	}
-	co.AttachChannels = []chan struct{}{}
 }
 
 // ConnectNetwork will attach a network to the container.

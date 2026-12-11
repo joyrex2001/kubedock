@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"k8s.io/klog"
@@ -53,16 +54,16 @@ func Proxy(req Request) error {
 		}
 	}
 
-	done := false
+	var done atomic.Bool
 	go func() {
 		<-req.StopCh
 		klog.Infof("stopped reverse-proxy %s->%s", local, remote)
-		done = true
+		done.Store(true)
 		listener.Close()
 	}()
 
 	go func() {
-		for try := 0; try < req.MaxRetry*retryRate && !done; try++ {
+		for try := 0; try < req.MaxRetry*retryRate && !done.Load(); try++ {
 			if remoteAcceptsConnection(remote) {
 				klog.V(3).Infof("proxying from 127.0.0.1:%s -> %s", local, remote)
 				break
@@ -70,11 +71,11 @@ func Proxy(req Request) error {
 				time.Sleep(time.Second / retryRate)
 			}
 		}
-		for !done {
+		for !done.Load() {
 			conn, err := listener.Accept()
 			klog.V(3).Infof("accepted connection for %s to %s", local, remote)
 			if err != nil {
-				if !done {
+				if !done.Load() {
 					klog.Errorf("error accepting connection: %s", err)
 				}
 				continue
