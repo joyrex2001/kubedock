@@ -165,11 +165,9 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 		}
 	}
 
-	duplicateRequest := false
-	if _, err := in.cli.CoreV1().Pods(in.namespace).Create(context.Background(), pod, metav1.CreateOptions{}); err != nil && !errors.IsAlreadyExists(err) {
+	duplicateRequest, err := in.createPod(pod, in.timeOut)
+	if err != nil {
 		return DeployFailed, err
-	} else if errors.IsAlreadyExists(err) {
-		duplicateRequest = true
 	}
 
 	if tainr.HasVolumes() || tainr.HasPreArchives() {
@@ -205,6 +203,36 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	}
 
 	return state, nil
+}
+
+// createPod creates the given pod. If a pod with the same name already exists
+// and is being deleted, which is what a stop or kill of the container leaves
+// behind, it waits until that pod is gone and then creates the pod, rather
+// than using a pod that is about to disappear. It returns true if the pod
+// already exists and is not being deleted (a duplicate start request).
+func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
+	for try := 0; try <= wait; try++ {
+		_, err := in.cli.CoreV1().Pods(in.namespace).Create(context.Background(), pod, metav1.CreateOptions{})
+		if err == nil {
+			return false, nil
+		}
+		if !errors.IsAlreadyExists(err) {
+			return false, err
+		}
+		cur, err := in.cli.CoreV1().Pods(in.namespace).Get(context.Background(), pod.Name, metav1.GetOptions{})
+		if errors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if cur.DeletionTimestamp == nil {
+			return true, nil
+		}
+		klog.V(2).Infof("pod %s is being deleted, waiting until it is gone", pod.Name)
+		time.Sleep(time.Second)
+	}
+	return false, fmt.Errorf("timeout waiting for pod %s to be deleted", pod.Name)
 }
 
 // CreatePortForwards sets up port-forwards for all available ports that

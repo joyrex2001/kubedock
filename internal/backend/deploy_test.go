@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -1077,5 +1078,67 @@ func TestAddPreArchivesMaxConfigMaps(t *testing.T) {
 		if tst.err && (len(pod.Spec.Volumes) != 0 || len(pod.Spec.InitContainers) != 0) {
 			t.Errorf("failed test %d - pod was modified although the cap was exceeded", i)
 		}
+	}
+}
+
+func TestCreatePodWaitsForTerminatingPod(t *testing.T) {
+	now := metav1.Now()
+	old := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "kubedock-test-abc123",
+			Namespace:         "default",
+			DeletionTimestamp: &now,
+			Finalizers:        []string{"test"},
+		},
+	}
+	kub := &instance{namespace: "default", cli: fake.NewSimpleClientset(old)}
+
+	// the pod left by a stop is gone after a while
+	go func() {
+		time.Sleep(1500 * time.Millisecond)
+		_ = kub.cli.CoreV1().Pods("default").Delete(context.Background(), old.Name, metav1.DeleteOptions{})
+	}()
+
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default"}}
+	dup, err := kub.createPod(pod, 10)
+	if err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if dup {
+		t.Errorf("a pod that is being deleted must not be taken as a duplicate request")
+	}
+	cur, err := kub.cli.CoreV1().Pods("default").Get(context.Background(), old.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("expected a new pod: %s", err)
+	}
+	if cur.DeletionTimestamp != nil {
+		t.Errorf("expected a new pod, got the one that is being deleted")
+	}
+}
+
+func TestCreatePodTerminatingTimeout(t *testing.T) {
+	now := metav1.Now()
+	old := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              "kubedock-test-abc123",
+			Namespace:         "default",
+			DeletionTimestamp: &now,
+			Finalizers:        []string{"test"},
+		},
+	}
+	kub := &instance{namespace: "default", cli: fake.NewSimpleClientset(old)}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default"}}
+	if _, err := kub.createPod(pod, 1); err == nil {
+		t.Errorf("expected a timeout while the old pod is still being deleted")
+	}
+}
+
+func TestCreatePodDuplicate(t *testing.T) {
+	old := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kubedock-test-abc123", Namespace: "default"}}
+	kub := &instance{namespace: "default", cli: fake.NewSimpleClientset(old)}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default"}}
+	dup, err := kub.createPod(pod, 1)
+	if err != nil || !dup {
+		t.Errorf("expected a duplicate request, got dup=%v err=%v", dup, err)
 	}
 }
