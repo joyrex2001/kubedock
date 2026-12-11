@@ -59,7 +59,9 @@ func TestExtract(t *testing.T) {
 		{name: "/etc/app/", typ: tar.TypeDir, mode: 0o750},
 		{name: "/etc/app/config.yml", typ: tar.TypeReg, mode: 0o640, body: "key: value"},
 		{name: "etc/app/run.sh", typ: tar.TypeReg, mode: 0o755, body: "#!/bin/sh"},
-		{name: "etc/app/link", typ: tar.TypeSymlink, linkname: "config.yml"},
+		// symlinks are 0777 in a real archive; on macOS Untar sets the mode
+		// of the link itself, and a link with mode 0 cannot be read
+		{name: "etc/app/link", typ: tar.TypeSymlink, mode: 0o777, linkname: "config.yml"},
 		{name: "etc/app/hard", typ: tar.TypeLink, mode: 0o640, linkname: "etc/app/config.yml"},
 		{name: "deep/nested/file", typ: tar.TypeReg, mode: 0o644, body: "nested"},
 	})

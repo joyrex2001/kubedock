@@ -494,17 +494,44 @@ func TestWatchDeleteContainer(t *testing.T) {
 		t.Errorf("unexpected timeout")
 	}
 
+	// the pod is gone: there is no delete to wait for
 	start = time.Now()
 	delch, err = kub.WatchDeleteContainer(tainr)
 	if err != nil {
 		t.Errorf("unexpected error: %s", err)
 	}
-	err = kub.DeleteContainer(tainr)
-	if err != nil {
-		t.Errorf("unexpected error: %s", err)
-	}
 	<-delch
-	if time.Since(start) < time.Second {
-		t.Errorf("expected timeout, but no timeout occurred")
+	if time.Since(start) >= time.Second {
+		t.Errorf("expected no wait for a container without a pod")
+	}
+}
+
+func TestDeleteContainersOlderThanDeletesItsResources(t *testing.T) {
+	now := metav1.Now()
+	own := map[string]string{"kubedock": "true", "kubedock.containerid": "0123456789ab"}
+	other := map[string]string{"kubedock": "true", "kubedock.containerid": "ba9876543210"}
+	kub := &instance{
+		namespace: "default",
+		cli: fake.NewSimpleClientset(
+			&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kubedock-old-0123456789ab", Namespace: "default", Labels: own}},
+			&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "own", Namespace: "default", Labels: own, CreationTimestamp: now}},
+			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "own", Namespace: "default", Labels: own, CreationTimestamp: now}},
+			&corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "default", Labels: other, CreationTimestamp: now}},
+		),
+	}
+	if err := kub.DeleteContainersOlderThan(time.Hour); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	svcs, _ := kub.cli.CoreV1().Services("default").List(context.Background(), metav1.ListOptions{})
+	names := []string{}
+	for _, svc := range svcs.Items {
+		names = append(names, svc.Name)
+	}
+	if len(names) != 1 || names[0] != "other" {
+		t.Errorf("expected only the service of the other container to remain, got %v", names)
+	}
+	cms, _ := kub.cli.CoreV1().ConfigMaps("default").List(context.Background(), metav1.ListOptions{})
+	if len(cms.Items) != 0 {
+		t.Errorf("expected the configmap of the deleted pod to be deleted, got %d configmaps", len(cms.Items))
 	}
 }

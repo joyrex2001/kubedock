@@ -103,11 +103,13 @@ func (in *instance) DeleteContainersOlderThan(keepmax time.Duration) error {
 	for _, pod := range pods.Items {
 		if in.isOlderThan(pod.ObjectMeta, keepmax) {
 			klog.V(3).Infof("deleting pod: %s", pod.Name)
-			if err := in.deleteServices("kubedock.containerid=" + pod.Name); err != nil {
-				klog.Errorf("error deleting services: %s", err)
-			}
-			if err := in.deleteConfigMaps("kubedock.containerid=" + pod.Name); err != nil {
-				klog.Errorf("error deleting configmaps: %s", err)
+			if id := pod.Labels["kubedock.containerid"]; id != "" {
+				if err := in.deleteServices("kubedock.containerid=" + id); err != nil {
+					klog.Errorf("error deleting services: %s", err)
+				}
+				if err := in.deleteConfigMaps("kubedock.containerid=" + id); err != nil {
+					klog.Errorf("error deleting configmaps: %s", err)
+				}
 			}
 			if err := in.cli.CoreV1().Pods(pod.Namespace).Delete(context.Background(), pod.Name, metav1.DeleteOptions{}); err != nil {
 				return err
@@ -247,8 +249,24 @@ func (in *instance) deletePods(selector string) error {
 func (in *instance) WatchDeleteContainer(tainr *types.Container) (chan struct{}, error) {
 	delch := make(chan struct{}, 1)
 
+	// a container without a pod (stopped, or never started) has nothing to
+	// wait for; watch from the version of the list to see every delete
+	// after it
+	selector := "kubedock.containerid=" + tainr.ShortID
+	pods, err := in.cli.CoreV1().Pods(in.namespace).List(context.Background(), metav1.ListOptions{
+		LabelSelector: selector,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(pods.Items) == 0 {
+		close(delch)
+		return delch, nil
+	}
+
 	watcher, err := in.cli.CoreV1().Pods(in.namespace).Watch(context.Background(), metav1.ListOptions{
-		LabelSelector: "kubedock.containerid=" + tainr.ShortID,
+		LabelSelector:   selector,
+		ResourceVersion: pods.ResourceVersion,
 	})
 	if err != nil {
 		return nil, err

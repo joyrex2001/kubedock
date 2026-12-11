@@ -109,9 +109,12 @@ func TestContainerWaitStreamsExitCode(t *testing.T) {
 	}
 
 	time.Sleep(50 * time.Millisecond)
-	tainr.Running = false
-	tainr.Completed = true
-	tainr.ExitCode = 3
+	// save the exit as a new record; the handler reads the fields of the
+	// record it got from the database, so they are not changed in place
+	exited := &types.Container{ID: tainr.ID, ShortID: tainr.ShortID, Name: tainr.Name, Completed: true, ExitCode: 3}
+	if err := db.SaveContainer(exited); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
 
 	out := readWait(t, res)
 	if out.StatusCode != 3 || out.Error != nil {
