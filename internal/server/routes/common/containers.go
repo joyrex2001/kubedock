@@ -103,7 +103,11 @@ func ContainerRestart(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	<-deleted
+	// without a watch, the start still waits for a pod that is being
+	// deleted (createPod)
+	if deleted != nil {
+		<-deleted
+	}
 
 	if err := StartContainer(cr, tainr); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)

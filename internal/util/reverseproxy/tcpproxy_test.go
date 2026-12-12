@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -16,20 +17,20 @@ func helloServer(host string, port int, stop chan struct{}) error {
 	}
 	defer l.Close()
 
-	done := false
+	var done atomic.Bool
 	go func() {
 		<-stop
-		done = true
+		done.Store(true)
 		l.Close()
 	}()
 
 	for {
-		if done {
+		if done.Load() {
 			return nil
 		}
 		conn, err := l.Accept()
 		if err != nil {
-			if done {
+			if done.Load() {
 				return nil
 			}
 			return err

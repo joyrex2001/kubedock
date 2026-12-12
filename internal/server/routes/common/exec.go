@@ -35,9 +35,14 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 	}
 
 	id := c.Param("id")
-	_, err := cr.DB.GetContainer(id)
+	tainr, err := cr.DB.GetContainer(id)
 	if err != nil {
 		httputil.Error(c, http.StatusNotFound, err)
+		return
+	}
+
+	if !tainr.Running {
+		httputil.Error(c, http.StatusConflict, fmt.Errorf("container %s is not running", tainr.ShortID))
 		return
 	}
 
