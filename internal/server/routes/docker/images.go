@@ -34,7 +34,7 @@ func ImageCreate(cr *common.ContextRouter, c *gin.Context) {
 		return
 	}
 
-	cr.Events.Publish(from, events.Image, events.Pull)
+	cr.Events.Publish(from, events.Image, events.Pull, nil)
 
 	c.JSON(http.StatusOK, gin.H{
 		"status": "Download complete",

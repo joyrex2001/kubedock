@@ -7,6 +7,9 @@ type Message struct {
 	Action   string
 	Time     int64
 	TimeNano int64
+	// Attributes are sent as Actor.Attributes; for a container its name,
+	// image and labels, and the exitCode for die.
+	Attributes map[string]string
 }
 
 const (
@@ -16,6 +19,8 @@ const (
 	Container = "container"
 	// Type defines the filter type Type
 	Type = "type"
+	// Label defines the filter type label
+	Label = "label"
 	// Create defines the event action create (container)
 	Create = "create"
 	// Start defines the event action start (container)
