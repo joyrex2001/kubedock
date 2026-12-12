@@ -205,14 +205,11 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	return state, nil
 }
 
-// containerIDLabel is the label that links a pod to its container.
-const containerIDLabel = "kubedock.containerid"
-
 // podOf returns true if the given pod belongs to the container with the
 // given short id. A pod with the same name that something else created does
 // not carry the label.
 func podOf(pod *corev1.Pod, shortID string) bool {
-	return shortID != "" && pod.Labels[containerIDLabel] == shortID
+	return shortID != "" && pod.Labels[config.LabelContainerID] == shortID
 }
 
 // deletePod deletes the pod of the given container, if it exists and belongs
@@ -257,7 +254,7 @@ func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
 			return false, err
 		}
 		if cur.DeletionTimestamp == nil {
-			if !podOf(cur, pod.Labels[containerIDLabel]) {
+			if !podOf(cur, pod.Labels[config.LabelContainerID]) {
 				return false, fmt.Errorf("pod %s already exists and was not created by kubedock for this container", pod.Name)
 			}
 			return true, nil
@@ -458,7 +455,7 @@ func (in *instance) getLabels(labels map[string]string, tainr *types.Container) 
 	for k, v := range config.SystemLabels {
 		labels[k] = v
 	}
-	labels["kubedock.containerid"] = tainr.ShortID
+	labels[config.LabelContainerID] = tainr.ShortID
 	return labels
 }
 
@@ -483,7 +480,7 @@ func (in *instance) getAnnotations(annotations map[string]string, tainr *types.C
 // match running pods for this container.
 func (in *instance) getPodMatchLabels(tainr *types.Container) map[string]string {
 	return map[string]string{
-		"kubedock.containerid": tainr.ShortID,
+		config.LabelContainerID: tainr.ShortID,
 	}
 }
 
@@ -789,7 +786,7 @@ func (in *instance) addDindSidecar(tainr *types.Container, pod *corev1.Pod) erro
 // container is completed to get the pod in a completed state.
 func (in *instance) handleDindCompleted(tainr *types.Container) error {
 	watcher, err := in.cli.CoreV1().Pods(in.namespace).Watch(context.TODO(), metav1.ListOptions{
-		LabelSelector: "kubedock.containerid=" + tainr.ShortID,
+		LabelSelector: config.LabelContainerID + "=" + tainr.ShortID,
 	})
 	if err != nil {
 		return err

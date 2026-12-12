@@ -11,11 +11,23 @@ import (
 	"github.com/joyrex2001/kubedock/internal/util/stringid"
 )
 
+// The labels kubedock puts on the k8s resources it manages.
+const (
+	// LabelKubedock is set to "true" on every kubedock managed resource.
+	LabelKubedock = "kubedock"
+	// LabelInstanceID holds the id of the kubedock instance that created
+	// the resource.
+	LabelInstanceID = "kubedock.id"
+	// LabelContainerID holds the short id of the container the resource
+	// belongs to.
+	LabelContainerID = "kubedock.containerid"
+)
+
 // SystemLabels are the labels that are added to every kubedock
 // managed k8s resource and which should not be altered.
 var SystemLabels = map[string]string{
-	"kubedock":    "true",
-	"kubedock.id": "",
+	LabelKubedock:   "true",
+	LabelInstanceID: "",
 }
 
 // DefaultLabels are the labels that are added to every kubedock
@@ -33,7 +45,7 @@ var InstanceID = ""
 // this speciffic instance of kubedock.
 func init() {
 	InstanceID = stringid.TruncateID(stringid.GenerateRandomID())
-	SystemLabels["kubedock.id"] = InstanceID
+	SystemLabels[LabelInstanceID] = InstanceID
 }
 
 // AddDefaultLabel will add a label that will be added to all containers

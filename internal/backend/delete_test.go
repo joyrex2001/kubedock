@@ -9,6 +9,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/joyrex2001/kubedock/internal/config"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
 
@@ -38,7 +39,7 @@ func TestDeleteContainerKubedockID(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303", "kubedock.id": "6502"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303", config.LabelInstanceID: "6502"},
 					},
 				}),
 			},
@@ -52,7 +53,7 @@ func TestDeleteContainerKubedockID(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303", "kubedock.id": "z80"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303", config.LabelInstanceID: "z80"},
 					},
 				}),
 			},
@@ -99,7 +100,7 @@ func TestDeleteContainers(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303", "kubedock.id": "6502"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303", config.LabelInstanceID: "6502"},
 					},
 				}),
 			},
@@ -113,7 +114,7 @@ func TestDeleteContainers(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303", "kubedock.id": "z80"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303", config.LabelInstanceID: "z80"},
 					},
 				}),
 			},
@@ -160,7 +161,7 @@ func TestDeleteContainerKubedock(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true", "kubedock.id": "6502"},
+						Labels:    map[string]string{config.LabelKubedock: "true", config.LabelInstanceID: "6502"},
 					},
 				}),
 			},
@@ -174,7 +175,7 @@ func TestDeleteContainerKubedock(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true", "kubedock.id": "z80"},
+						Labels:    map[string]string{config.LabelKubedock: "true", config.LabelInstanceID: "z80"},
 					},
 				}),
 			},
@@ -221,7 +222,7 @@ func TestDeleteServices(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "tr909",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303"},
 					},
 				}),
 			},
@@ -231,7 +232,7 @@ func TestDeleteServices(t *testing.T) {
 	}
 
 	for i, tst := range tests {
-		if err := tst.kub.deleteServices("kubedock.containerid=" + tst.id); err != nil {
+		if err := tst.kub.deleteServices(config.LabelContainerID + "=" + tst.id); err != nil {
 			t.Errorf("failed test %d - unexpected error  %s", i, err)
 		}
 		svcs, _ := tst.kub.cli.CoreV1().Services("default").List(context.Background(), metav1.ListOptions{})
@@ -265,7 +266,7 @@ func TestDeleteContainersOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "f1spirit",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true"},
+						Labels:    map[string]string{config.LabelKubedock: "true"},
 					},
 				}),
 			},
@@ -278,7 +279,7 @@ func TestDeleteContainersOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:              "f1spirit",
 						Namespace:         "default",
-						Labels:            map[string]string{"kubedock": "true"},
+						Labels:            map[string]string{config.LabelKubedock: "true"},
 						DeletionTimestamp: &metav1.Time{},
 					},
 				}),
@@ -321,7 +322,7 @@ func TestDeletePodsOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "f1spirit",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true"},
+						Labels:    map[string]string{config.LabelKubedock: "true"},
 					},
 				}),
 			},
@@ -334,7 +335,7 @@ func TestDeletePodsOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:              "f1spirit",
 						Namespace:         "default",
-						Labels:            map[string]string{"kubedock": "true"},
+						Labels:            map[string]string{config.LabelKubedock: "true"},
 						DeletionTimestamp: &metav1.Time{},
 					},
 				}),
@@ -377,7 +378,7 @@ func TestServiceContainersOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "f1spirit",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true"},
+						Labels:    map[string]string{config.LabelKubedock: "true"},
 					},
 				}),
 			},
@@ -390,7 +391,7 @@ func TestServiceContainersOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:              "f1spirit",
 						Namespace:         "default",
-						Labels:            map[string]string{"kubedock": "true"},
+						Labels:            map[string]string{config.LabelKubedock: "true"},
 						DeletionTimestamp: &metav1.Time{},
 					},
 				}),
@@ -433,7 +434,7 @@ func TestDeleteConfigMapsOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "f1spirit",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock": "true"},
+						Labels:    map[string]string{config.LabelKubedock: "true"},
 					},
 				}),
 			},
@@ -446,7 +447,7 @@ func TestDeleteConfigMapsOlderThan(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:              "f1spirit",
 						Namespace:         "default",
-						Labels:            map[string]string{"kubedock": "true"},
+						Labels:            map[string]string{config.LabelKubedock: "true"},
 						DeletionTimestamp: &metav1.Time{},
 					},
 				}),
@@ -472,7 +473,7 @@ func TestWatchDeleteContainer(t *testing.T) {
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      "f1spirit",
 				Namespace: "default",
-				Labels:    map[string]string{"kubedock.containerid": "303"},
+				Labels:    map[string]string{config.LabelContainerID: "303"},
 			},
 		}),
 		timeOut: 1, // 1s timeout
@@ -508,8 +509,8 @@ func TestWatchDeleteContainer(t *testing.T) {
 
 func TestDeleteContainersOlderThanDeletesItsResources(t *testing.T) {
 	now := metav1.Now()
-	own := map[string]string{"kubedock": "true", "kubedock.containerid": "0123456789ab"}
-	other := map[string]string{"kubedock": "true", "kubedock.containerid": "ba9876543210"}
+	own := map[string]string{config.LabelKubedock: "true", config.LabelContainerID: "0123456789ab"}
+	other := map[string]string{config.LabelKubedock: "true", config.LabelContainerID: "ba9876543210"}
 	kub := &instance{
 		namespace: "default",
 		cli: fake.NewSimpleClientset(
