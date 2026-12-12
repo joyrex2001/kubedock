@@ -98,7 +98,17 @@ func handleConnection(conn net.Conn, local, remote string, maxRetry int) {
 		conn2, err = net.DialTimeout("tcp", remote, time.Second/retryRate)
 		if err == nil {
 			klog.V(3).Infof("handling connection for %s", local)
-			go io.Copy(conn2, conn)
+			go func() {
+				io.Copy(conn2, conn)
+				// the client is done: half-close the connection to the
+				// container, so that it sees the end of its input, and its
+				// replies still reach the client
+				if tcp, ok := conn2.(*net.TCPConn); ok {
+					tcp.CloseWrite()
+				} else {
+					conn2.Close()
+				}
+			}()
 			io.Copy(conn, conn2)
 			conn2.Close()
 			conn.Close()
