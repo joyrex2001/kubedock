@@ -99,7 +99,7 @@ Kubedock detects if a docker-socket is bound, and will add a kubedock-sidecar pr
 
 ## Service Account RBAC
 
-As a reference, the below role can be used to manage the permissions of the service account that is used to run kubedock in a cluster. The uncommented rules are the minimal permissions. Depending on use of `--lock`, the additional (commented) rule is required as well.
+As a reference, the below role can be used to manage the permissions of the service account that is used to run kubedock in a cluster. The uncommented rules are the minimal permissions. Depending on use, the additional (commented) rules are required as well: `leases` for `--lock`, `pods/attach` to attach to a running container or with stdin (for example `docker run -i`), and `pods/portforward` for `--port-forward`.
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -113,7 +113,7 @@ rules:
     verbs: ["create", "get", "list", "delete", "watch"]
   - apiGroups: [""]
     resources: ["pods/log"]
-    verbs: ["list", "get"]
+    verbs: ["get"]
   - apiGroups: [""]
     resources: ["pods/exec"]
     verbs: ["create"]
@@ -127,6 +127,12 @@ rules:
 # - apiGroups: ["coordination.k8s.io"]
 #   resources: ["leases"]
 #   verbs: ["create", "get", "update"]
+# - apiGroups: [""]
+#   resources: ["pods/attach"]
+#   verbs: ["create"]
+# - apiGroups: [""]
+#   resources: ["pods/portforward"]
+#   verbs: ["create"]
 ```
 
 # See also
