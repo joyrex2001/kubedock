@@ -26,7 +26,7 @@ import (
 
 // Main is the main entry point for starting this service.
 func Main() {
-	klog.Infof("%s / kubedock.id=%s", config.VersionString(), config.InstanceID)
+	klog.Infof("%s / %s=%s", config.VersionString(), config.LabelInstanceID, config.InstanceID)
 
 	cfg, err := config.GetKubernetes()
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/joyrex2001/kubedock/internal/config"
 	"github.com/joyrex2001/kubedock/internal/copyhelper"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
@@ -370,7 +371,7 @@ func TestStartContainerIdempotency(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "kubedock-test-abc123",
 			Namespace: "default",
-			Labels:    map[string]string{"kubedock.containerid": "abc123"},
+			Labels:    map[string]string{config.LabelContainerID: "abc123"},
 		},
 		Status: corev1.PodStatus{
 			Phase: corev1.PodRunning,
@@ -437,7 +438,7 @@ func TestWaitReadyState(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-f1spirit-tr909",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tr909"},
+						Labels:    map[string]string{config.LabelContainerID: "tr909"},
 					},
 					Status: corev1.PodStatus{
 						Phase: corev1.PodFailed,
@@ -455,7 +456,7 @@ func TestWaitReadyState(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-f1spirit-tr808",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tr808"},
+						Labels:    map[string]string{config.LabelContainerID: "tr808"},
 					},
 					Status: corev1.PodStatus{
 						ContainerStatuses: []corev1.ContainerStatus{
@@ -475,7 +476,7 @@ func TestWaitReadyState(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-f1spirit-tr909",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tr909"},
+						Labels:    map[string]string{config.LabelContainerID: "tr909"},
 					},
 					Status: corev1.PodStatus{
 						ContainerStatuses: []corev1.ContainerStatus{
@@ -515,7 +516,7 @@ func TestWaitInitContainerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-f1spirit-tr808",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "rc752"},
+						Labels:    map[string]string{config.LabelContainerID: "rc752"},
 					},
 					Status: corev1.PodStatus{
 						InitContainerStatuses: []corev1.ContainerStatus{
@@ -535,7 +536,7 @@ func TestWaitInitContainerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-f1spirit-tb303",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "tb303"},
+						Labels:    map[string]string{config.LabelContainerID: "tb303"},
 					},
 					Status: corev1.PodStatus{
 						InitContainerStatuses: []corev1.ContainerStatus{
@@ -593,7 +594,7 @@ func TestWaitInitContainerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-p6ehieta-igee4",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "completed"},
+						Labels:    map[string]string{config.LabelContainerID: "completed"},
 					},
 					Status: corev1.PodStatus{
 						InitContainerStatuses: []corev1.ContainerStatus{
@@ -621,7 +622,7 @@ func TestWaitInitContainerRunning(t *testing.T) {
 					ObjectMeta: metav1.ObjectMeta{
 						Name:      "kubedock-sihio2i-ew4oh",
 						Namespace: "default",
-						Labels:    map[string]string{"kubedock.containerid": "failed"},
+						Labels:    map[string]string{config.LabelContainerID: "failed"},
 					},
 					Status: corev1.PodStatus{
 						InitContainerStatuses: []corev1.ContainerStatus{
@@ -968,7 +969,7 @@ func TestAddPreArchivesConfigMapPerFile(t *testing.T) {
 		}
 		total += size
 		// cleanup and reaping select configmaps by this label
-		if cm.Labels["kubedock.containerid"] != tainr.ShortID {
+		if cm.Labels[config.LabelContainerID] != tainr.ShortID {
 			t.Errorf("configmap %s: missing kubedock.containerid label", cm.Name)
 		}
 	}
@@ -1134,11 +1135,89 @@ func TestCreatePodTerminatingTimeout(t *testing.T) {
 }
 
 func TestCreatePodDuplicate(t *testing.T) {
-	old := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kubedock-test-abc123", Namespace: "default"}}
+	labels := map[string]string{config.LabelContainerID: "abc123"}
+	old := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kubedock-test-abc123", Namespace: "default", Labels: labels}}
 	kub := &instance{namespace: "default", cli: fake.NewSimpleClientset(old)}
-	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default", Labels: labels}}
 	dup, err := kub.createPod(pod, 1)
 	if err != nil || !dup {
 		t.Errorf("expected a duplicate request, got dup=%v err=%v", dup, err)
+	}
+}
+
+func TestCreatePodForeign(t *testing.T) {
+	// a pod with the same name, created by something else
+	old := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "kubedock-test-abc123", Namespace: "default",
+		Labels: map[string]string{"owner": "someone-else"}}}
+	kub := &instance{namespace: "default", cli: fake.NewSimpleClientset(old)}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: old.Name, Namespace: "default",
+		Labels: map[string]string{config.LabelContainerID: "abc123"}}}
+	if dup, err := kub.createPod(pod, 1); err == nil {
+		t.Errorf("expected an error for a pod that kubedock did not create, got dup=%v", dup)
+	}
+}
+
+func TestStartContainerKeepsForeignPod(t *testing.T) {
+	foreign := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "kubedock-test-abc123",
+			Namespace: "default",
+			Labels:    map[string]string{"owner": "someone-else"},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodRunning,
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "main", State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}},
+			},
+		},
+	}
+	kub := &instance{
+		namespace:   "default",
+		cli:         fake.NewSimpleClientset(foreign),
+		podTemplate: &corev1.Pod{},
+		timeOut:     1,
+	}
+	container := &types.Container{
+		ID:       "rc752",
+		ShortID:  "abc123",
+		Name:     "test",
+		Networks: map[string]any{"bridge": true},
+	}
+
+	if _, err := kub.StartContainer(container); err == nil {
+		t.Errorf("expected an error when a pod with the same name was created by something else")
+	}
+	cur, err := kub.cli.CoreV1().Pods("default").Get(context.Background(), foreign.Name, metav1.GetOptions{})
+	if err != nil {
+		t.Fatalf("the pod that kubedock did not create was deleted: %s", err)
+	}
+	if cur.Labels["owner"] != "someone-else" {
+		t.Errorf("the pod that kubedock did not create was replaced")
+	}
+}
+
+func TestDeletePodOnFailedStart(t *testing.T) {
+	// the pod of the container itself is still deleted when it fails
+	own := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "kubedock-test-abc123",
+			Namespace: "default",
+			UID:       "u1",
+			Labels:    map[string]string{config.LabelContainerID: "abc123"},
+		},
+		Status: corev1.PodStatus{Phase: corev1.PodFailed},
+	}
+	kub := &instance{
+		namespace:   "default",
+		cli:         fake.NewSimpleClientset(own),
+		podTemplate: &corev1.Pod{},
+		timeOut:     1,
+	}
+	container := &types.Container{ID: "rc752", ShortID: "abc123", Name: "test", Networks: map[string]any{"bridge": true}}
+	if state, _ := kub.StartContainer(container); state != DeployFailed {
+		t.Fatalf("expected DeployFailed, got %d", state)
+	}
+	if _, err := kub.cli.CoreV1().Pods("default").Get(context.Background(), own.Name, metav1.GetOptions{}); err == nil {
+		t.Errorf("expected the failed pod of the container to be deleted")
 	}
 }

@@ -9,21 +9,22 @@ import (
 	"k8s.io/apimachinery/pkg/watch"
 	"k8s.io/klog"
 
+	"github.com/joyrex2001/kubedock/internal/config"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
 
 // DeleteAll will delete all resources that kubedock=true
 func (in *instance) DeleteAll() error {
 	ok := true
-	if err := in.deleteServices("kubedock=true"); err != nil {
+	if err := in.deleteServices(config.LabelKubedock + "=true"); err != nil {
 		klog.Errorf("error deleting services: %s", err)
 		ok = false
 	}
-	if err := in.deleteConfigMaps("kubedock=true"); err != nil {
+	if err := in.deleteConfigMaps(config.LabelKubedock + "=true"); err != nil {
 		klog.Errorf("error deleting configmaps: %s", err)
 		ok = false
 	}
-	if err := in.deletePods("kubedock=true"); err != nil {
+	if err := in.deletePods(config.LabelKubedock + "=true"); err != nil {
 		klog.Errorf("error deleting pods: %s", err)
 		ok = false
 	}
@@ -36,15 +37,15 @@ func (in *instance) DeleteAll() error {
 // DeleteWithKubedockID will delete all resources that have given kubedock.id
 func (in *instance) DeleteWithKubedockID(id string) error {
 	ok := true
-	if err := in.deleteServices("kubedock.id=" + id); err != nil {
+	if err := in.deleteServices(config.LabelInstanceID + "=" + id); err != nil {
 		klog.Errorf("error deleting services: %s", err)
 		ok = false
 	}
-	if err := in.deleteConfigMaps("kubedock.id=" + id); err != nil {
+	if err := in.deleteConfigMaps(config.LabelInstanceID + "=" + id); err != nil {
 		klog.Errorf("error deleting configmaps: %s", err)
 		ok = false
 	}
-	if err := in.deletePods("kubedock.id=" + id); err != nil {
+	if err := in.deletePods(config.LabelInstanceID + "=" + id); err != nil {
 		klog.Errorf("error deleting pods: %s", err)
 		ok = false
 	}
@@ -58,15 +59,15 @@ func (in *instance) DeleteWithKubedockID(id string) error {
 func (in *instance) DeleteContainer(tainr *types.Container) error {
 	in.releaseListeners(tainr)
 	ok := true
-	if err := in.deleteServices("kubedock.containerid=" + tainr.ShortID); err != nil {
+	if err := in.deleteServices(config.LabelContainerID + "=" + tainr.ShortID); err != nil {
 		klog.Errorf("error deleting services: %s", err)
 		ok = false
 	}
-	if err := in.deleteConfigMaps("kubedock.containerid=" + tainr.ShortID); err != nil {
+	if err := in.deleteConfigMaps(config.LabelContainerID + "=" + tainr.ShortID); err != nil {
 		klog.Errorf("error deleting configmaps: %s", err)
 		ok = false
 	}
-	if err := in.deletePods("kubedock.containerid=" + tainr.ShortID); err != nil {
+	if err := in.deletePods(config.LabelContainerID + "=" + tainr.ShortID); err != nil {
 		klog.Errorf("error deleting pods: %s", err)
 		ok = false
 	}
@@ -95,7 +96,7 @@ func (in *instance) DeleteOlderThan(keepmax time.Duration) error {
 // by kubedock and are older than the given keepmax duration.
 func (in *instance) DeleteContainersOlderThan(keepmax time.Duration) error {
 	pods, err := in.cli.CoreV1().Pods(in.namespace).List(context.Background(), metav1.ListOptions{
-		LabelSelector: "kubedock=true",
+		LabelSelector: config.LabelKubedock + "=true",
 	})
 	if err != nil {
 		return err
@@ -103,11 +104,11 @@ func (in *instance) DeleteContainersOlderThan(keepmax time.Duration) error {
 	for _, pod := range pods.Items {
 		if in.isOlderThan(pod.ObjectMeta, keepmax) {
 			klog.V(3).Infof("deleting pod: %s", pod.Name)
-			if id := pod.Labels["kubedock.containerid"]; id != "" {
-				if err := in.deleteServices("kubedock.containerid=" + id); err != nil {
+			if id := pod.Labels[config.LabelContainerID]; id != "" {
+				if err := in.deleteServices(config.LabelContainerID + "=" + id); err != nil {
 					klog.Errorf("error deleting services: %s", err)
 				}
-				if err := in.deleteConfigMaps("kubedock.containerid=" + id); err != nil {
+				if err := in.deleteConfigMaps(config.LabelContainerID + "=" + id); err != nil {
 					klog.Errorf("error deleting configmaps: %s", err)
 				}
 			}
@@ -123,7 +124,7 @@ func (in *instance) DeleteContainersOlderThan(keepmax time.Duration) error {
 // by kubedock and are older than the given keepmax duration.
 func (in *instance) DeleteServicesOlderThan(keepmax time.Duration) error {
 	svcs, err := in.cli.CoreV1().Services(in.namespace).List(context.Background(), metav1.ListOptions{
-		LabelSelector: "kubedock=true",
+		LabelSelector: config.LabelKubedock + "=true",
 	})
 	if err != nil {
 		return err
@@ -143,7 +144,7 @@ func (in *instance) DeleteServicesOlderThan(keepmax time.Duration) error {
 // by kubedock and are older than the given keepmax duration.
 func (in *instance) DeleteConfigMapsOlderThan(keepmax time.Duration) error {
 	svcs, err := in.cli.CoreV1().ConfigMaps(in.namespace).List(context.Background(), metav1.ListOptions{
-		LabelSelector: "kubedock=true",
+		LabelSelector: config.LabelKubedock + "=true",
 	})
 	if err != nil {
 		return err
@@ -163,7 +164,7 @@ func (in *instance) DeleteConfigMapsOlderThan(keepmax time.Duration) error {
 // and are older than the given keepmax duration.
 func (in *instance) DeletePodsOlderThan(keepmax time.Duration) error {
 	pods, err := in.cli.CoreV1().Pods(in.namespace).List(context.Background(), metav1.ListOptions{
-		LabelSelector: "kubedock=true",
+		LabelSelector: config.LabelKubedock + "=true",
 	})
 	if err != nil {
 		return err
@@ -252,7 +253,7 @@ func (in *instance) WatchDeleteContainer(tainr *types.Container) (chan struct{},
 	// a container without a pod (stopped, or never started) has nothing to
 	// wait for; watch from the version of the list to see every delete
 	// after it
-	selector := "kubedock.containerid=" + tainr.ShortID
+	selector := config.LabelContainerID + "=" + tainr.ShortID
 	pods, err := in.cli.CoreV1().Pods(in.namespace).List(context.Background(), metav1.ListOptions{
 		LabelSelector: selector,
 	})
