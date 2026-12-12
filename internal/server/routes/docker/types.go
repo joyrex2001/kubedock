@@ -16,6 +16,7 @@ type ContainerCreateRequest struct {
 	NetworkConfig NetworkingConfig       `json:"NetworkingConfig"`
 	TTY           bool                   `json:"Tty"`
 	OpenStdin     bool                   `json:"OpenStdin"`
+	StdinOnce     bool                   `json:"StdinOnce"`
 }
 
 // NetworkCreateRequest represents the json structure that
