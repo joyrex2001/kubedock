@@ -15,7 +15,7 @@ require (
 	go.podman.io/image/v5 v5.42.1
 	go.podman.io/storage v1.65.1
 	golang.org/x/time v0.16.0
-	k8s.io/api v0.37.3
+	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.3
 	k8s.io/klog v1.0.0
