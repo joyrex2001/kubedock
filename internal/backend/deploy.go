@@ -690,10 +690,11 @@ func (in *instance) addPreArchives(tainr *types.Container, pod *corev1.Pod) erro
 				LocalObjectReference: corev1.LocalObjectReference{
 					Name: cm.ObjectMeta.Name,
 				},
+				// kubernetes only accepts permission bits (0..0777) as item mode
 				Items: []corev1.KeyToPath{{
 					Key:  id,
 					Path: path.Base(dst),
-					Mode: func(i int32) *int32 { return &i }(int32(info[0].FileMode)),
+					Mode: func(i int32) *int32 { return &i }(int32(info[0].FileMode.Perm())),
 				}},
 			}},
 		})
