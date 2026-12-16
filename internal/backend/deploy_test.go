@@ -1258,3 +1258,34 @@ func TestDeletePodOnFailedStart(t *testing.T) {
 		t.Errorf("expected the failed pod of the container to be deleted")
 	}
 }
+
+// TestAddPreArchivesItemModeMasked checks that only the permission bits of the
+// tar header mode end up in the configmap item. Some clients (e.g.
+// testcontainers) send type bits as well, which kubernetes rejects (valid
+// item modes are 0..0777).
+func TestAddPreArchivesItemModeMasked(t *testing.T) {
+	tests := []struct {
+		in   int64
+		want int32
+	}{
+		{in: 0140755, want: 0755},
+		{in: 0100644, want: 0644},
+		{in: 0644, want: 0644},
+	}
+	for _, tst := range tests {
+		tainr := &types.Container{ShortID: "abc123", PreArchives: []types.PreArchive{
+			{Path: "/etc/app", Archive: singleFileTar(t, "conf.xml", 10, tst.in)},
+		}}
+		pod := &corev1.Pod{Spec: corev1.PodSpec{Containers: []corev1.Container{{}}}}
+		kub := &instance{cli: fake.NewSimpleClientset()}
+		if err := kub.addPreArchives(tainr, pod); err != nil {
+			t.Fatalf("mode %o: expected no error but got: %v", tst.in, err)
+		}
+		if len(pod.Spec.Volumes) != 1 || len(pod.Spec.Volumes[0].ConfigMap.Items) != 1 {
+			t.Fatalf("mode %o: expected one volume with one item", tst.in)
+		}
+		if got := *pod.Spec.Volumes[0].ConfigMap.Items[0].Mode; got != tst.want {
+			t.Errorf("mode %o: expected item mode %o, got %o", tst.in, tst.want, got)
+		}
+	}
+}
