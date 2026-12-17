@@ -21,13 +21,14 @@ type Reader struct {
 // and returns a `*Reader` configured to handle the detected compression format (e.g., gzip,
 // bzip2, xz, or none).
 func NewReader(reader io.Reader) (r *Reader, err error) {
+	// A single Read may return fewer than 5 bytes before the end of the
+	// archive; only what was read is put back in front.
 	first5Bytes := make([]byte, 5)
-	_, err = reader.Read(first5Bytes)
-	if err != nil {
-		if err != io.EOF {
-			return
-		}
+	n, err := io.ReadFull(reader, first5Bytes)
+	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+		return nil, err
 	}
+	first5Bytes = first5Bytes[:n]
 	r = &Reader{
 		concatReader: NewConcatReader(first5Bytes, reader),
 	}

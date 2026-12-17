@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,10 @@ import (
 	"github.com/joyrex2001/kubedock/internal/server/httputil"
 	"github.com/joyrex2001/kubedock/internal/util/tar"
 )
+
+// archiveBufferSize is the buffer between a copy's request or response and
+// the exec that carries it into or out of the container.
+const archiveBufferSize = 64 * 1024
 
 // PutArchive - extract an archive of files or folders to a directory in a container.
 // https://docs.docker.com/engine/api/v1.41/#operation/PutContainerArchive
@@ -49,28 +54,46 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	archive, err := io.ReadAll(c.Request.Body)
-	if err != nil {
+	// The archive streams from the request into the container, so that a
+	// copy can be larger than kubedock's memory. Only its first bytes are
+	// needed up front, to tell whether it is compressed.
+	body := bufio.NewReaderSize(c.Request.Body, archiveBufferSize)
+	head, err := body.Peek(5)
+	if err != nil && err != io.EOF {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	compressed := tar.IsCompressed(head)
+	var archive io.Reader = body
 
 	if !LockContainer(c, tainr) {
 		return
 	}
-	if !tainr.Running && !tainr.Completed && cr.Config.PreArchive && tar.IsSingleFileArchive(archive) {
-		tainr.PreArchives = append(tainr.PreArchives, types.PreArchive{Path: path, Archive: archive})
-		klog.V(2).Infof("adding prearchive: %v", tainr.PreArchives)
-		err := cr.DB.SaveContainer(tainr)
-		tainr.Unlock()
+	if !tainr.Running && !tainr.Completed && cr.Config.PreArchive {
+		// A pre-archive is kept whole until the container starts, so with
+		// --pre-archive a copy to a container that has not started is still
+		// read into memory.
+		dat, err := io.ReadAll(body)
 		if err != nil {
-			httputil.Error(c, http.StatusInternalServerError, err)
+			tainr.Unlock()
+			httputil.Error(c, http.StatusNotFound, err)
 			return
 		}
-		c.JSON(http.StatusOK, gin.H{
-			"message": "planned archive to be copied to container",
-		})
-		return
+		if tar.IsSingleFileArchive(dat) {
+			tainr.PreArchives = append(tainr.PreArchives, types.PreArchive{Path: path, Archive: dat})
+			klog.V(2).Infof("adding prearchive: %v", tainr.PreArchives)
+			err := cr.DB.SaveContainer(tainr)
+			tainr.Unlock()
+			if err != nil {
+				httputil.Error(c, http.StatusInternalServerError, err)
+				return
+			}
+			c.JSON(http.StatusOK, gin.H{
+				"message": "planned archive to be copied to container",
+			})
+			return
+		}
+		archive = bytes.NewReader(dat)
 	}
 
 	if !tainr.Running && !tainr.Completed && !cr.Config.PreArchive {
@@ -82,13 +105,7 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 	}
 	tainr.Unlock()
 
-	reader, writer := io.Pipe()
-	go func() {
-		writer.Write(archive)
-		writer.Close()
-	}()
-
-	if err := cr.Backend.CopyToContainer(tainr, reader, path, tar.IsCompressed(archive[:5])); err != nil {
+	if err := cr.Backend.CopyToContainer(tainr, archive, path, compressed); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -166,23 +183,49 @@ func GetArchive(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	var b bytes.Buffer
-	if err := cr.Backend.CopyFromContainer(tainr, path, bufio.NewWriter(&b)); err != nil {
+	// The archive goes to a temporary file (in $TMPDIR) rather than memory:
+	// the stat header carries its size, which is known only once it is
+	// complete, and a copy can be larger than kubedock's memory.
+	f, err := os.CreateTemp("", "kubedock-archive-*.tar")
+	if err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+	defer func() {
+		f.Close()
+		os.Remove(f.Name())
+	}()
+
+	w := bufio.NewWriterSize(f, archiveBufferSize)
+	if err := cr.Backend.CopyFromContainer(tainr, path, w); err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+	if err := w.Flush(); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
 		return
 	}
 
-	dat := b.Bytes()
-	size, err := tar.GetTarSize(dat)
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+	size, err := tar.GetTarSizeOf(bufio.NewReaderSize(f, archiveBufferSize))
 	if err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
 		return
 	}
 
 	stat, _ := json.Marshal(gin.H{"name": path, "size": size, "mode": fs.ModePerm, "linkTarget": path, "mtime": "2021-01-01T20:00:00Z"})
 
-	c.Writer.WriteHeader(http.StatusOK)
 	c.Writer.Header().Set("Content-Type", "application/x-tar")
 	c.Writer.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString(stat))
-	c.Writer.Write(dat[:size])
+	c.Writer.WriteHeader(http.StatusOK)
+	if _, err := io.CopyN(c.Writer, f, int64(size)); err != nil {
+		klog.Warningf("error writing archive of %s:%s: %s", tainr.ShortID, path, err)
+	}
 }

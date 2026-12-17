@@ -4,9 +4,11 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"io"
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // singleFileArchive creates an in-memory tar archive containing a single
@@ -124,5 +126,43 @@ func TestPackFolder(t *testing.T) {
 
 	if IsCompressed(dat[:5]) {
 		t.Error("IsCompressed returns that archive is compressed, expected uncompressed")
+	}
+}
+
+// TestGetTarSizeOf checks that the size of an archive read from a stream,
+// which may hand out fewer bytes per read than asked, is the size of the
+// archive without its padding, as for GetTarSize.
+func TestGetTarSizeOf(t *testing.T) {
+	var b bytes.Buffer
+	tw := tar.NewWriter(&b)
+	data := []byte("some content")
+	if err := tw.WriteHeader(&tar.Header{Name: "file", Mode: 0o644, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if _, err := tw.Write(data); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatalf("unexpected error: %s", err)
+	}
+	dat := b.Bytes()
+	padded := append(append([]byte{}, dat...), make([]byte, 4096)...)
+
+	for name, reader := range map[string]io.Reader{
+		"whole reads":  bytes.NewReader(padded),
+		"1-byte reads": iotest.OneByteReader(bytes.NewReader(padded)),
+	} {
+		size, err := GetTarSizeOf(reader)
+		if err != nil {
+			t.Errorf("%s: unexpected error: %s", name, err)
+		}
+		if size != len(dat) {
+			t.Errorf("%s: GetTarSizeOf returns %d instead of %d bytes", name, size, len(dat))
+		}
+	}
+
+	want, err := GetTarSize(padded)
+	if err != nil || want != len(dat) {
+		t.Errorf("GetTarSize returns %d, %v instead of %d", want, err, len(dat))
 	}
 }
