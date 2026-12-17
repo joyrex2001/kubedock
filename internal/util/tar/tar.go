@@ -167,9 +167,16 @@ func IsSingleFileArchive(archive []byte) bool {
 // GetTarSize will return the actual size of the tar file for a byte array
 // containing padded tar data.
 func GetTarSize(dat []byte) (int, error) {
+	return GetTarSizeOf(bytes.NewReader(dat))
+}
+
+// GetTarSizeOf will return the actual size of the tar file that the given
+// reader holds, which may be followed by padding. It reads the archive
+// without keeping it in memory.
+func GetTarSizeOf(archive io.Reader) (int, error) {
 	var err error
 
-	tr, err := NewReader(bytes.NewReader(dat))
+	tr, err := NewReader(archive)
 	if err != nil {
 		return 0, err
 	}
