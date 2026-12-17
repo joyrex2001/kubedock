@@ -66,9 +66,16 @@ func CloseStreams(streams ...interface{}) {
 }
 
 // RequestLoggerMiddleware is a gin-gonic middleware that will log the
-// raw request.
+// raw request. It reads the whole body into memory to log it, so it does so
+// only at the verbosity that logs it (4); otherwise the handler reads the
+// body as it arrives, which a copy into a container of any size relies on.
 func RequestLoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if !klog.V(4) {
+			klog.V(5).Infof("Request Headers: %#v", c.Request.Header)
+			c.Next()
+			return
+		}
 		var buf bytes.Buffer
 		tee := io.TeeReader(c.Request.Body, &buf)
 		body, _ := io.ReadAll(tee)
@@ -92,8 +99,16 @@ func (w reponseWriter) Write(b []byte) (int, error) {
 }
 
 // ResponseLoggerMiddleware is a gin-gonic middleware that will the raw response.
+// It keeps the whole response in memory to log it, so it does so only at the
+// verbosity that logs it (4); otherwise a large or endless response (a copy
+// out of a container, logs that follow) would grow kubedock's memory with
+// every byte.
 func ResponseLoggerMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
+		if !klog.V(4) {
+			c.Next()
+			return
+		}
 		w := &reponseWriter{body: bytes.NewBufferString(""), ResponseWriter: c.Writer}
 		c.Writer = w
 		c.Next()
