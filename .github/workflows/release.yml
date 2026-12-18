@@ -6,7 +6,7 @@ on:
 
 env:
   # Golang version to use across CI steps
-  GOLANG_VERSION: '1.26.3'
+  GOLANG_VERSION: '1.27.5'
   
 jobs:
   release:
