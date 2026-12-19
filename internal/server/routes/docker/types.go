@@ -12,6 +12,7 @@ type ContainerCreateRequest struct {
 	Cmd           []string               `json:"Cmd"`
 	Env           []string               `json:"Env"`
 	User          string                 `json:"User"`
+	WorkingDir    string                 `json:"WorkingDir"`
 	HostConfig    HostConfig             `json:"HostConfig"`
 	NetworkConfig NetworkingConfig       `json:"NetworkingConfig"`
 	TTY           bool                   `json:"Tty"`

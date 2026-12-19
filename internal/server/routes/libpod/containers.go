@@ -77,6 +77,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		Entrypoint:   in.Entrypoint,
 		Cmd:          in.Command,
 		Env:          env,
+		WorkingDir:   in.WorkDir,
 		Binds:        []string{},
 		ExposedPorts: map[string]interface{}{},
 		ImagePorts:   map[string]interface{}{},
@@ -300,11 +301,12 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 			"Error":      errstr,
 		}
 		res["Config"] = gin.H{
-			"Image":  tainr.Image,
-			"Labels": tainr.Labels,
-			"Env":    tainr.Env,
-			"Cmd":    tainr.Cmd,
-			"Tty":    false,
+			"Image":      tainr.Image,
+			"Labels":     tainr.Labels,
+			"Env":        tainr.Env,
+			"Cmd":        tainr.Cmd,
+			"WorkingDir": tainr.WorkingDir,
+			"Tty":        false,
 		}
 	} else {
 		res["Created"] = tainr.Created.Format("2006-01-02T15:04:05Z")

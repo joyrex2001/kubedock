@@ -97,6 +97,7 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	container.Name = "main"
 	container.Command = tainr.Entrypoint
 	container.Args = tainr.Cmd
+	container.WorkingDir = tainr.WorkingDir
 	container.Env = tainr.GetEnvVar()
 	container.Ports = in.getContainerPorts(tainr)
 	container.ImagePullPolicy = pulpol

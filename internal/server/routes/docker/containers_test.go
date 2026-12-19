@@ -399,3 +399,46 @@ func TestGetContainerInfoStdin(t *testing.T) {
 		}
 	}
 }
+
+func TestGetContainerCreateRequestWorkingDir(t *testing.T) {
+	tests := []struct {
+		body       string
+		workingDir string
+	}{
+		{body: `{"Image": "alpine"}`},
+		{body: `{"Image": "alpine", "WorkingDir": "/app"}`, workingDir: "/app"},
+	}
+	for i, tst := range tests {
+		c := &gin.Context{
+			Request: &http.Request{
+				Body: io.NopCloser(strings.NewReader(tst.body)),
+			},
+		}
+		ccr, err := getContainerCreateRequest(c, &common.ContextRouter{})
+		if err != nil {
+			t.Errorf("failed test %d - error creating ContainerCreateRequest: %s", i, err)
+			continue
+		}
+		if ccr.WorkingDir != tst.workingDir {
+			t.Errorf("failed test %d - expected WorkingDir=%q, but got %q", i, tst.workingDir, ccr.WorkingDir)
+		}
+	}
+}
+
+func TestGetContainerInfoWorkingDir(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	for i, wd := range []string{"", "/app"} {
+		tainr := &types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit", WorkingDir: wd}
+		res := getContainerInfo(&common.ContextRouter{DB: db}, tainr, true)
+		cfg, ok := res["Config"].(gin.H)
+		if !ok {
+			t.Fatalf("failed test %d - no Config in %v", i, res)
+		}
+		if cfg["WorkingDir"] != wd {
+			t.Errorf("failed test %d - expected WorkingDir=%q, but got %v", i, wd, cfg["WorkingDir"])
+		}
+	}
+}
