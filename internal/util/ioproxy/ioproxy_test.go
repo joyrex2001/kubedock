@@ -85,7 +85,7 @@ func TestLargeLine(t *testing.T) {
 	iop := New(buf, Stdout, &sync.Mutex{})
 
 	data := make([]byte, 1350)
-	for i := 0; i < len(data); i++ {
+	for i := range data {
 		data[i] = 65
 	}
 	data[1349] = 10

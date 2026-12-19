@@ -89,7 +89,7 @@ func TestPublishWhileSubscribing(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		for i := 0; i < 1000; i++ {
+		for range 1000 {
 			el, id := events.Subscribe()
 			select {
 			case <-el:

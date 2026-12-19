@@ -53,7 +53,7 @@ func UpgradeConnection(r *http.Request, out io.Writer) {
 }
 
 // CloseStreams ensures that a list for http streams are properly closed.
-func CloseStreams(streams ...interface{}) {
+func CloseStreams(streams ...any) {
 	for _, stream := range streams {
 		if tcpc, ok := stream.(interface {
 			CloseWrite() error
