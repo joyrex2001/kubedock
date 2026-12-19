@@ -28,6 +28,9 @@ type observer struct {
 	done chan struct{}
 }
 
+// sendWait is how long an event waits for one subscriber that is not reading.
+var sendWait = 5 * time.Second
+
 var singleton *instance
 var once sync.Once
 
@@ -56,6 +59,11 @@ func (e *instance) Publish(id, typ, action string, attributes map[string]string)
 		select {
 		case ob.ch <- msg:
 		case <-ob.done:
+		case <-time.After(sendWait):
+			// the subscriber stopped reading: dropping this event is the only
+			// way not to hold up the caller, which is often a request holding
+			// the lock of the container this event is about
+			klog.Warningf("dropping %s event of %s for a subscriber that does not read", action, id)
 		}
 	}
 }
