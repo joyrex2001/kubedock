@@ -2,6 +2,7 @@ package ioproxy
 
 import (
 	"bytes"
+	"io"
 	"sync"
 	"testing"
 )
@@ -94,5 +95,19 @@ func TestLargeLine(t *testing.T) {
 
 	if len(buf.Bytes()) != 1350+8 {
 		t.Errorf("failed large line test - buffer size was not linesize + header (%d) but %d", 1350+8, len(buf.Bytes()))
+	}
+}
+
+// failWriter fails every write, like the connection of a client that left.
+type failWriter struct{}
+
+func (failWriter) Write(b []byte) (int, error) {
+	return 0, io.ErrClosedPipe
+}
+
+func TestWriteReportsABrokenWriter(t *testing.T) {
+	iop := New(failWriter{}, Stdout, &sync.Mutex{})
+	if _, err := iop.Write([]byte("hello\n")); err == nil {
+		t.Errorf("expected the write error of the client to be returned")
 	}
 }

@@ -48,7 +48,14 @@ func (w *IoProxy) Write(p []byte) (int, error) {
 	w.lock.Lock()
 	defer w.lock.Unlock()
 	w.buf = append(w.buf, p...)
-	for w.process() != 0 {
+	for {
+		n, err := w.process()
+		if err != nil {
+			return 0, err
+		}
+		if n == 0 {
+			break
+		}
 	}
 	if len(w.buf) > 0 && !w.flusher {
 		w.flusher = true
@@ -71,19 +78,21 @@ func (w *IoProxy) writeAll(writer io.Writer, buf []byte) error {
 	return nil
 }
 
-// process iterates over the buffer and writes chunks that end with
-// a newline character to the output writer.
-func (w *IoProxy) process() int {
+// process writes the oldest complete line of the buffer to the output
+// writer, and returns the number of bytes it consumed and the error that
+// writing them gave, so that a reader that is gone ends the stream that
+// feeds this proxy instead of writing into nothing.
+func (w *IoProxy) process() (int, error) {
 	bufferLength := len(w.buf)
 	// Iterate over the buffer to find newline characters
 	for pos := 0; pos < bufferLength; pos++ {
 		if w.buf[pos] == '\n' {
-			w.write(w.buf[:pos+1])
+			err := w.write(w.buf[:pos+1])
 			w.buf = w.buf[pos+1:]
-			return pos + 1
+			return pos + 1, err
 		}
 	}
-	return 0
+	return 0, nil
 }
 
 // write will write data to the configured writer, using the correct header.
