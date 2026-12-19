@@ -67,6 +67,12 @@ type Container struct {
 	// between the status updates (UpdateContainerStatus, the exit watch of
 	// an attach) and the requests that read them; see LockStatus.
 	statusMu sync.Mutex
+	// portsMu guards ExposedPorts, ImagePorts, HostPorts, MappedPorts and
+	// Networks: a start maps the ports of a container (MapPort) while other
+	// requests list or inspect the same container. Requests that also take
+	// the lock of the container (Lock) take that one first; nothing under
+	// this lock may block or publish an event.
+	portsMu sync.RWMutex
 	// died is set once the die event of the current run is published.
 	died atomic.Bool
 }
@@ -313,6 +319,8 @@ func (co *Container) GetPodSecurityContext(context *corev1.PodSecurityContext) (
 
 // MapPort will map a pod port to a local port.
 func (co *Container) MapPort(pod, local int) {
+	co.portsMu.Lock()
+	defer co.portsMu.Unlock()
 	if co.MappedPorts == nil {
 		co.MappedPorts = map[int]int{}
 	}
@@ -338,6 +346,8 @@ func (co *Container) AddHostPort(src string, dst string) error {
 		sp = -dp
 	}
 
+	co.portsMu.Lock()
+	defer co.portsMu.Unlock()
 	if co.HostPorts == nil {
 		co.HostPorts = map[int]int{}
 	}
@@ -349,23 +359,29 @@ func (co *Container) AddHostPort(src string, dst string) error {
 // GetContainerTCPPorts will return a list of all ports that are
 // exposed by this container.
 func (co *Container) GetContainerTCPPorts() []int {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
 	return co.getTCPPorts(co.ExposedPorts)
 }
 
 // GetImageTCPPorts will return a list of all ports that are
 // exposed by the image.
 func (co *Container) GetImageTCPPorts() []int {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
 	return co.getTCPPorts(co.ImagePorts)
 }
 
 // GetServicePorts will return a list of ports and their mapping as they
 // should be applied on a k8s service.
 func (co *Container) GetServicePorts() map[int]int {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
 	ports := map[int]int{}
-	for _, pp := range co.GetImageTCPPorts() {
+	for _, pp := range co.getTCPPorts(co.ImagePorts) {
 		ports[pp] = pp
 	}
-	for _, pp := range co.GetContainerTCPPorts() {
+	for _, pp := range co.getTCPPorts(co.ExposedPorts) {
 		ports[pp] = pp
 	}
 	add := func(prts map[int]int) {
@@ -379,6 +395,52 @@ func (co *Container) GetServicePorts() map[int]int {
 	add(co.HostPorts)
 	add(co.MappedPorts)
 	return ports
+}
+
+// GetHostPorts will return a copy of the port mappings requested by the
+// client, safe to iterate on while the container is being started.
+func (co *Container) GetHostPorts() map[int]int {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
+	return copyIntPorts(co.HostPorts)
+}
+
+// GetMappedPorts will return a copy of the local ports mapped to the ports
+// of the container, safe to iterate on while the container is being started.
+func (co *Container) GetMappedPorts() map[int]int {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
+	return copyIntPorts(co.MappedPorts)
+}
+
+// GetNetworks will return a copy of the ids of the networks the container is
+// connected to, safe to iterate on while another request connects a network.
+func (co *Container) GetNetworks() map[string]interface{} {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
+	netws := make(map[string]interface{}, len(co.Networks))
+	for id, val := range co.Networks {
+		netws[id] = val
+	}
+	return netws
+}
+
+// HasNetwork will tell if the container is connected to given network.
+func (co *Container) HasNetwork(id string) bool {
+	co.portsMu.RLock()
+	defer co.portsMu.RUnlock()
+	_, ok := co.Networks[id]
+	return ok
+}
+
+// copyIntPorts will copy given ports, so they can be iterated on while
+// another request maps a port of the same container.
+func copyIntPorts(ports map[int]int) map[int]int {
+	res := make(map[int]int, len(ports))
+	for src, dst := range ports {
+		res[src] = dst
+	}
+	return res
 }
 
 // getTCPPorts will return a list of all tcp ports in given map.
@@ -597,6 +659,8 @@ func (co *Container) ResetDied() {
 
 // ConnectNetwork will attach a network to the container.
 func (co *Container) ConnectNetwork(id string) {
+	co.portsMu.Lock()
+	defer co.portsMu.Unlock()
 	if co.Networks == nil {
 		co.Networks = map[string]interface{}{}
 	}
@@ -605,6 +669,8 @@ func (co *Container) ConnectNetwork(id string) {
 
 // DisconnectNetwork will detach a network from the container.
 func (co *Container) DisconnectNetwork(id string) error {
+	co.portsMu.Lock()
+	defer co.portsMu.Unlock()
 	if _, ok := co.Networks[id]; !ok {
 		return fmt.Errorf("container is not connected to network %s", id)
 	}

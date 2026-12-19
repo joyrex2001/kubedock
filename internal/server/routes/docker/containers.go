@@ -347,7 +347,7 @@ func ContainerList(cr *common.ContextRouter, c *gin.Context) {
 // given container.
 func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail bool) gin.H {
 	errstr := ""
-	netws, err := cr.DB.GetNetworksByIDs(tainr.Networks)
+	netws, err := cr.DB.GetNetworksByIDs(tainr.GetNetworks())
 	if err != nil {
 		errstr += err.Error()
 	}
@@ -515,8 +515,8 @@ func getAvailablePorts(cr *common.ContextRouter, tainr *types.Container) map[int
 		}
 	}
 	if cr.Config.PortForward || cr.Config.ReverseProxy {
-		add(tainr.HostPorts)
-		add(tainr.MappedPorts)
+		add(tainr.GetHostPorts())
+		add(tainr.GetMappedPorts())
 	} else {
 		add(tainr.GetServicePorts())
 	}

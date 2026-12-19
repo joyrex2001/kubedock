@@ -231,7 +231,7 @@ func getContainersInNetwork(cr *common.ContextRouter, netw *types.Network) map[s
 	tainrs, err := cr.DB.GetContainers()
 	if err == nil {
 		for _, tainr := range tainrs {
-			if _, ok := tainr.Networks[netw.ID]; ok {
+			if tainr.HasNetwork(netw.ID) {
 				res[tainr.ID] = gin.H{
 					"Name": tainr.Name,
 				}

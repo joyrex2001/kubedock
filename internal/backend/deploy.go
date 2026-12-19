@@ -87,7 +87,7 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 		pod.ObjectMeta.Annotations[fmt.Sprintf("kubedock.hostalias/%d", i+1)] = hostname
 	}
 	inetwork := 0
-	for network := range tainr.Networks {
+	for network := range tainr.GetNetworks() {
 		pod.ObjectMeta.Annotations[fmt.Sprintf("kubedock.network/%d", inetwork)] = network
 		inetwork++
 	}
@@ -269,10 +269,10 @@ func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
 // CreatePortForwards sets up port-forwards for all available ports that
 // are configured in the container.
 func (in *instance) CreatePortForwards(tainr *types.Container) {
-	if err := in.portForward(tainr, tainr.HostPorts); err != nil {
+	if err := in.portForward(tainr, tainr.GetHostPorts()); err != nil {
 		klog.Errorf("port-forward failed: %s", err)
 	}
-	if err := in.portForward(tainr, tainr.MappedPorts); err != nil {
+	if err := in.portForward(tainr, tainr.GetMappedPorts()); err != nil {
 		klog.Errorf("port-forward failed: %s", err)
 	}
 }
@@ -309,8 +309,8 @@ func (in *instance) portForward(tainr *types.Container, ports map[int]int) error
 // CreateReverseProxies sets up reverse-proxies for all fixed ports that
 // are configured in the container.
 func (in *instance) CreateReverseProxies(tainr *types.Container) {
-	in.reverseProxy(tainr, tainr.HostPorts)
-	in.reverseProxy(tainr, tainr.MappedPorts)
+	in.reverseProxy(tainr, tainr.GetHostPorts())
+	in.reverseProxy(tainr, tainr.GetMappedPorts())
 }
 
 // reverseProxy will create reverse proxies to given container for
