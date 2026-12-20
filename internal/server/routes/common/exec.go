@@ -25,7 +25,7 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	if in.Env != nil && len(in.Env) > 0 {
+	if len(in.Env) > 0 {
 		httputil.Error(c, http.StatusBadRequest, fmt.Errorf("env variables not supported"))
 		return
 	}

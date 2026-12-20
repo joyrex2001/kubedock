@@ -113,7 +113,7 @@ func (in *instance) GetFileModeInContainer(tainr *types.Container, target string
 	writer.Flush()
 
 	mode := fs.FileMode(fs.ModePerm)
-	if strings.Contains(string(b.Bytes()), copyhelper.StatFolder) {
+	if strings.Contains(b.String(), copyhelper.StatFolder) {
 		mode |= fs.ModeDir
 	}
 
@@ -143,7 +143,7 @@ func (in *instance) FileExistsInContainer(tainr *types.Container, target string)
 			return false, err
 		}
 		writer.Flush()
-		return !strings.Contains(string(b.Bytes()), copyhelper.StatMissing), nil
+		return !strings.Contains(b.String(), copyhelper.StatMissing), nil
 	}
 
 	err = in.copyCmd(exec.Request{
@@ -160,10 +160,7 @@ func (in *instance) FileExistsInContainer(tainr *types.Container, target string)
 	}
 	writer.Flush()
 
-	exists := false
-	if strings.Contains(string(b.Bytes()), "true") {
-		exists = true
-	}
+	exists := strings.Contains(b.String(), "true")
 
 	return exists, nil
 }

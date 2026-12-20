@@ -5,7 +5,6 @@ import (
 	"io"
 
 	corev1 "k8s.io/api/core/v1"
-	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
@@ -20,7 +19,7 @@ type Request struct {
 	// RestConfig is the kubernetes config
 	RestConfig *rest.Config
 	// Pod is the selected pod for this port forwarding
-	Pod v1.Pod
+	Pod corev1.Pod
 	// Cmd contains the command to be executed
 	Cmd []string
 	// Container contains the name of the container in which the cmd should be executed

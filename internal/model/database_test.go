@@ -192,7 +192,7 @@ func TestNetwork(t *testing.T) {
 	if err := db.DeleteNetwork(net1); err != nil {
 		t.Errorf("Unexpected error when deleting network net1: %s", err)
 	}
-	net1, err = db.GetNetworkByNameOrID("net1")
+	_, err = db.GetNetworkByNameOrID("net1")
 	if err == nil {
 		t.Errorf("Expected error when loading deleted network net1: %s", err)
 	}

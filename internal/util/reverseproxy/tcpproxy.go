@@ -82,7 +82,6 @@ func Proxy(req Request) error {
 			}
 			go handleConnection(conn, local, remote, req.MaxRetry)
 		}
-		return
 	}()
 
 	return nil
