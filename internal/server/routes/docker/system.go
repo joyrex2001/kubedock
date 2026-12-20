@@ -8,7 +8,9 @@ import (
 	"k8s.io/klog"
 
 	"github.com/joyrex2001/kubedock/internal/config"
+	"github.com/joyrex2001/kubedock/internal/events"
 	"github.com/joyrex2001/kubedock/internal/server/filter"
+	"github.com/joyrex2001/kubedock/internal/server/httputil"
 	"github.com/joyrex2001/kubedock/internal/server/routes/common"
 )
 
@@ -60,15 +62,19 @@ func Ping(cr *common.ContextRouter, c *gin.Context) {
 // https://docs.docker.com/engine/api/v1.41/#tag/System/operation/SystemEvents
 // GET "/events"
 func Events(cr *common.ContextRouter, c *gin.Context) {
+	// before the response is started: a filter that cannot be read is answered
+	// with an error, not with the whole stream of events the client asked to
+	// be filtered out
+	filtr, err := filter.New(c.Query("filters"))
+	if err != nil {
+		httputil.Error(c, http.StatusBadRequest, err)
+		return
+	}
+
 	w := c.Writer
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Flush()
-
-	filtr, err := filter.New(c.Query("filters"))
-	if err != nil {
-		klog.V(5).Infof("unsupported filter: %s", err)
-	}
 
 	enc := json.NewEncoder(w)
 	el, id := cr.Events.Subscribe()
@@ -78,7 +84,9 @@ func Events(cr *common.ContextRouter, c *gin.Context) {
 			cr.Events.Unsubscribe(id)
 			return
 		case msg := <-el:
-			if filtr.Match(&msg) {
+			// the actions of an event are alternatives: a repeated event
+			// filter matches any of them, not all of them at once
+			if filtr.MatchOr(&msg, events.Event) {
 				klog.V(5).Infof("sending message to %s", id)
 				enc.Encode(gin.H{
 					"id":     msg.ID,

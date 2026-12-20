@@ -54,6 +54,21 @@ func TestMatch(t *testing.T) {
 			match:  false,
 		},
 		{
+			filter: `{"event":{"die":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "die"},
+			match:  true,
+		},
+		{
+			filter: `{"event":{"die":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "create"},
+			match:  false,
+		},
+		{
+			filter: `{"event":{"die":false}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "create"},
+			match:  true,
+		},
+		{
 			filter: `{"type":{"container":true},"label":{"com.docker.compose.project=t348":true}}`,
 			msg:    Message{ID: "1234-5678", Type: "container", Action: "die", Attributes: map[string]string{"com.docker.compose.project": "t348"}},
 			match:  true,
@@ -77,6 +92,44 @@ func TestMatch(t *testing.T) {
 	for i, tst := range tests {
 		filtr, _ := filter.New(tst.filter)
 		if filtr.Match(&tst.msg) != tst.match {
+			t.Errorf("failed test %d - unexpected match", i)
+		}
+	}
+}
+
+// A repeated event filter is an alternative, not a conjunction: what
+// docker events --filter event=die --filter event=start sends matches
+// either action, and the other filters still have to match.
+func TestMatchEventAlternatives(t *testing.T) {
+	tests := []struct {
+		filter string
+		msg    Message
+		match  bool
+	}{
+		{
+			filter: `{"event":{"die":true,"start":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "die"},
+			match:  true,
+		},
+		{
+			filter: `{"event":{"die":true,"start":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "start"},
+			match:  true,
+		},
+		{
+			filter: `{"event":{"die":true,"start":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "container", Action: "create"},
+			match:  false,
+		},
+		{
+			filter: `{"type":{"container":true},"event":{"die":true,"start":true}}`,
+			msg:    Message{ID: "1234-5678", Type: "image", Action: "die"},
+			match:  false,
+		},
+	}
+	for i, tst := range tests {
+		filtr, _ := filter.New(tst.filter)
+		if filtr.MatchOr(&tst.msg, Event) != tst.match {
 			t.Errorf("failed test %d - unexpected match", i)
 		}
 	}
