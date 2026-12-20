@@ -166,3 +166,15 @@ func TestGetTarSizeOf(t *testing.T) {
 		t.Errorf("GetTarSize returns %d, %v instead of %d", want, err, len(dat))
 	}
 }
+
+// TestPackFolderUnwalkable checks that a folder that cannot be walked is
+// reported as an error. The walk passes the entries it cannot stat to the
+// callback with a nil FileInfo (a file removed while the folder is walked),
+// and the archive of a folder that is not there must not look like a valid
+// empty archive.
+func TestPackFolderUnwalkable(t *testing.T) {
+	var b bytes.Buffer
+	if err := PackFolder("./kubedock-no-such-folder", bufio.NewWriter(&b)); err == nil {
+		t.Error("expected an error packing a folder that does not exist")
+	}
+}
