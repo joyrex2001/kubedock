@@ -291,12 +291,13 @@ func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
-	if st := tainr.GetStatus(); !st.Stopped && !st.Killed {
-		if err := cr.Backend.DeleteContainer(tainr); err != nil {
-			klog.Warningf("error while deleting k8s container: %s", err)
-		}
-		common.PublishDie(cr, tainr)
+	// also for a container that was stopped or killed: the request that ended
+	// it deletes its kubernetes objects, but when that failed it only warned,
+	// and a remove is the last chance to take them with the container
+	if err := cr.Backend.DeleteContainer(tainr); err != nil {
+		klog.Warningf("error while deleting k8s container: %s", err)
 	}
+	common.PublishDie(cr, tainr)
 
 	if err := cr.DB.DeleteContainer(tainr); err != nil {
 		return err

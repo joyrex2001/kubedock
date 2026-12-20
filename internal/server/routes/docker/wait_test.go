@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"golang.org/x/time/rate"
 
 	"github.com/joyrex2001/kubedock/internal/backend"
+	"github.com/joyrex2001/kubedock/internal/events"
 	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/server/routes/common"
@@ -22,20 +24,42 @@ type waitResponse struct {
 	Error      *struct{ Message string }
 }
 
-func newWaitServer(t *testing.T) (*httptest.Server, *model.Database) {
+// waitBackend records the kubernetes objects taken with a container; nothing
+// else of a backend is needed to wait for one.
+type waitBackend struct {
+	backend.Backend
+	mu      sync.Mutex
+	deletes int
+}
+
+func (b *waitBackend) DeleteContainer(*types.Container) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.deletes++
+	return nil
+}
+
+func (b *waitBackend) taken() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.deletes
+}
+
+func newWaitServer(t *testing.T) (*httptest.Server, *model.Database, *waitBackend) {
 	waitInterval = 10 * time.Millisecond
 	db, err := model.New()
 	if err != nil {
 		t.Fatalf("unexpected error creating database: %s", err)
 	}
 	// a limiter that never allows keeps UpdateContainerStatus away from the backend
-	cr := &common.ContextRouter{DB: db, Limiter: rate.NewLimiter(0, 0)}
+	be := &waitBackend{}
+	cr := &common.ContextRouter{DB: db, Backend: be, Events: events.New(), Limiter: rate.NewLimiter(0, 0)}
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.POST("/containers/:id/wait", func(c *gin.Context) { ContainerWait(cr, c) })
 	srv := httptest.NewServer(router)
 	t.Cleanup(srv.Close)
-	return srv, db
+	return srv, db, be
 }
 
 func newWaitContainer(t *testing.T, db *model.Database, tainr *types.Container) *types.Container {
@@ -101,7 +125,7 @@ func readWait(t *testing.T, res *http.Response) waitResponse {
 }
 
 func TestContainerWaitStreamsExitCode(t *testing.T) {
-	srv, db := newWaitServer(t)
+	srv, db, _ := newWaitServer(t)
 	tainr := newWaitContainer(t, db, &types.Container{Name: "tb303", Running: true})
 
 	res := startWait(t, srv, tainr.ID, "next-exit")
@@ -124,7 +148,7 @@ func TestContainerWaitStreamsExitCode(t *testing.T) {
 }
 
 func TestContainerWaitConditions(t *testing.T) {
-	srv, db := newWaitServer(t)
+	srv, db, kub := newWaitServer(t)
 
 	created := newWaitContainer(t, db, &types.Container{Name: "created"})
 	if out := readWait(t, startWait(t, srv, created.ID, "")); out.StatusCode != 0 {
@@ -143,6 +167,9 @@ func TestContainerWaitConditions(t *testing.T) {
 	if _, err := db.GetContainer(autorm.ID); err == nil {
 		t.Errorf("expected auto-removed container to be deleted")
 	}
+	if kub.taken() != 1 {
+		t.Errorf("expected the kubernetes objects of a container that was stopped before to be taken with it, but %d deletes ran", kub.taken())
+	}
 
 	keep := newWaitContainer(t, db, &types.Container{Name: "keep", Completed: true, ExitCode: 1})
 	res := startWait(t, srv, keep.ID, "removed")
@@ -159,7 +186,7 @@ func TestContainerWaitConditions(t *testing.T) {
 }
 
 func TestContainerWaitErrors(t *testing.T) {
-	srv, db := newWaitServer(t)
+	srv, db, _ := newWaitServer(t)
 	tainr := newWaitContainer(t, db, &types.Container{Name: "tb303"})
 
 	tests := []struct {
