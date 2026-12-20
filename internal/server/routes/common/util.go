@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -17,20 +18,23 @@ func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 	// a new run begins here, so a status check that read the pod of the
 	// previous run drops what it read instead of applying it to this one,
 	// and the flags that ended the previous run do not carry over: a
-	// Completed from it would keep every check from looking at this run.
-	// The pod of this run is not known yet either: a change of the pod
-	// that a restart replaced must not be applied to it, so the uid of
-	// the old pod is dropped and the watch only applies changes once
-	// the new pod is recorded
+	// Completed from it would keep every check from looking at this run,
+	// and a new run has not ended, so the time its predecessor ended is
+	// neither the age of this one nor a finish time (docker answers the
+	// zero time for a container that runs). The pod of this run is not
+	// known yet either: a change of the pod that a restart replaced must
+	// not be applied to it, so the uid of the old pod is dropped and the
+	// watch only applies changes once the new pod is recorded
 	tainr.LockStatus()
 	tainr.Run++
+	tainr.ExitCode = 0
+	tainr.Finished = time.Time{}
 	tainr.Completed = false
 	tainr.Stopped = false
 	tainr.Killed = false
 	tainr.Failed = false
 	tainr.PodUID = ""
 	tainr.UnlockStatus()
-	tainr.SetExitCode(0)
 	tainr.ResetDied()
 	state, err := cr.Backend.StartContainer(tainr)
 	if err != nil {
@@ -149,4 +153,25 @@ func UpdateContainerStatus(ctx context.Context, cr *ContextRouter, tainr *types.
 	if completed {
 		PublishDie(cr, tainr)
 	}
+}
+
+// StatusText is the status of a container as a list spells it to a human: what
+// happened to it, and how long it has been that way. The state on its own is
+// the machine readable word clients filter on. It reads the status of the
+// container as GetStatus read it, and the time it was created, which does not
+// change after that.
+func StatusText(st types.ContainerStatus, created time.Time) string {
+	state := st.StateString()
+	at := st.Finished
+	if at.IsZero() {
+		at = created
+	}
+	ago := time.Since(at).Truncate(time.Second)
+	switch state {
+	case "running":
+		return fmt.Sprintf("Up %s", ago)
+	case "exited":
+		return fmt.Sprintf("Exited (%d) %s ago", st.ExitCode, ago)
+	}
+	return state
 }

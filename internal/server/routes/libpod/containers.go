@@ -317,8 +317,8 @@ func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *type
 	} else {
 		res["Created"] = tainr.Created.Format("2006-01-02T15:04:05Z")
 		res["Labels"] = tainr.Labels
-		res["State"] = st.StatusString()
-		res["Status"] = st.StateString()
+		res["State"] = st.StateString()
+		res["Status"] = common.StatusText(st, tainr.Created)
 	}
 	return res
 }
