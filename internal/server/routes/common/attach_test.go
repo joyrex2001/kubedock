@@ -34,8 +34,8 @@ func (b *attachBackend) StartContainer(*types.Container) (backend.DeployState, e
 	return backend.DeployRunning, nil
 }
 
-func (b *attachBackend) GetContainerStatus(*types.Container) (backend.DeployState, error) {
-	return backend.DeployCompleted, nil
+func (b *attachBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	return backend.DeployCompleted, 0, nil
 }
 
 func (b *attachBackend) AttachContainer(tainr *types.Container, stdin io.Reader, stdout, stderr io.Writer, tty bool) error {
@@ -155,5 +155,44 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 			}
 		}
 		srv.Close()
+	}
+}
+
+func (b *attachBackend) GetPodIP(*types.Container) (string, error) { return "10.0.0.1", nil }
+
+// The address a container is reachable on is written by a start of the
+// container while the requests that list or inspect it read it.
+func TestStartContainerDoesNotRaceTheHostIP(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	kub := &attachBackend{attached: make(chan attachCall, 1), logs: make(chan *backend.LogOptions, 1)}
+	cr := &ContextRouter{DB: db, Backend: kub, Events: events.New(), Config: Config{}}
+	// a port, so that a start also reads the address of the pod
+	tainr := &types.Container{Name: "hostip", Image: "alpine:3.20", HostPorts: map[int]int{8080: 8080}}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 50; i++ {
+			if err := StartContainer(cr, tainr); err != nil {
+				t.Errorf("start: %s", err)
+				return
+			}
+		}
+	}()
+	for i := 0; i < 50; i++ {
+		// during the starts the address is either of the two a start writes;
+		// these reads check that they do not tear it, which only -race shows
+		tainr.GetHostIP()
+	}
+	<-done
+	if ip := tainr.GetHostIP(); ip != "10.0.0.1" {
+		t.Errorf("expected the address of the pod, got %q", ip)
 	}
 }

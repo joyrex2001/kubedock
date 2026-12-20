@@ -46,7 +46,7 @@ func ContainerStart(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 	defer tainr.Unlock()
-	if !tainr.Running && !tainr.Completed {
+	if st := tainr.GetStatus(); !st.Running && !st.Completed {
 		if err := StartContainer(cr, tainr); err != nil {
 			httputil.Error(c, http.StatusInternalServerError, err)
 			return
@@ -94,9 +94,11 @@ func ContainerRestart(cr *ContextRouter, c *gin.Context) {
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
+	tainr.LockStatus()
 	tainr.Running = false
 	tainr.Completed = false
 	tainr.Stopped = true
+	tainr.UnlockStatus()
 
 	if err := cr.DB.SaveContainer(tainr); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
@@ -137,15 +139,17 @@ func ContainerStop(cr *ContextRouter, c *gin.Context) {
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
-	if !tainr.Stopped && !tainr.Killed {
+	if st := tainr.GetStatus(); !st.Stopped && !st.Killed {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
 	}
 
+	tainr.LockStatus()
 	tainr.Running = false
 	tainr.Completed = false
 	tainr.Stopped = true
+	tainr.UnlockStatus()
 
 	if err := cr.DB.SaveContainer(tainr); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
@@ -193,15 +197,17 @@ func ContainerKill(cr *ContextRouter, c *gin.Context) {
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
-	if !tainr.Stopped && !tainr.Killed {
+	if st := tainr.GetStatus(); !st.Stopped && !st.Killed {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
 	}
 
+	tainr.LockStatus()
 	tainr.Killed = true
 	tainr.Running = false
 	tainr.Completed = false
+	tainr.UnlockStatus()
 
 	if err := cr.DB.SaveContainer(tainr); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
@@ -244,7 +250,7 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 	started := false
-	if !tainr.Running && !tainr.Completed {
+	if st := tainr.GetStatus(); !st.Running && !st.Completed {
 		if err := StartContainer(cr, tainr); err != nil {
 			tainr.Unlock()
 			httputil.Error(c, http.StatusInternalServerError, err)
@@ -284,8 +290,9 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 	// output of a container started by this request is read from its logs.
 	// Without a tty, its stdin goes through an attach of stdin only; with a
 	// tty, input and output stay on one attach.
-	if tainr.Completed || tainr.Stopped || (started && (!stdin || !tty)) {
-		if started && stdin && tainr.Running {
+	st := tainr.GetStatus()
+	if st.Completed || st.Stopped || (started && (!stdin || !tty)) {
+		if started && stdin && st.Running {
 			go func() {
 				if err := cr.Backend.AttachContainer(tainr, in, nil, nil, false); err != nil {
 					klog.Errorf("attach error: %v", err)

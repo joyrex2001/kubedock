@@ -41,18 +41,24 @@ type Container struct {
 	NetworkAliases []string
 	StopChannels   []chan struct{}
 	AttachChannels []chan struct{}
-	Running        bool
-	Completed      bool
-	Failed         bool
-	Stopped        bool
-	Killed         bool
-	ExitCode       int
-	AutoRemove     bool
-	Tty            bool
-	OpenStdin      bool
-	StdinOnce      bool
-	Created        time.Time
-	Finished       time.Time
+	// The status fields (Running, Completed, Failed, Stopped, Killed,
+	// ExitCode, Run and Finished) are written with the status lock held, and
+	// read with GetStatus; see LockStatus. Run counts the starts of the
+	// container: a status check that read the pod of a previous run drops
+	// its result when the run has moved on.
+	Running    bool
+	Completed  bool
+	Failed     bool
+	Stopped    bool
+	Killed     bool
+	ExitCode   int
+	Run        int
+	AutoRemove bool
+	Tty        bool
+	OpenStdin  bool
+	StdinOnce  bool
+	Created    time.Time
+	Finished   time.Time
 	// Removed is set, with the container locked, when the container is
 	// removed. A request that got the container before it was removed
 	// checks it after taking the lock.
@@ -63,9 +69,12 @@ type Container struct {
 	lock sync.Mutex
 	// chMu guards StopChannels and AttachChannels.
 	chMu sync.Mutex
-	// statusMu guards Running, Completed, Failed, Finished and ExitCode
-	// between the status updates (UpdateContainerStatus, the exit watch of
-	// an attach) and the requests that read them; see LockStatus.
+	// statusMu guards the status fields (Running, Completed, Failed, Stopped,
+	// Killed, ExitCode and Finished) between the requests and goroutines that
+	// write them (the state-changing requests, UpdateContainerStatus, the exit
+	// watch of an attach, the status read of the backend) and the requests
+	// that read them; see LockStatus and GetStatus. It is not reentrant, so
+	// do not call the backend while holding it: the backend writes ExitCode.
 	statusMu sync.Mutex
 	// died is set once the die event of the current run is published.
 	died atomic.Bool
@@ -583,6 +592,62 @@ func (co *Container) UnlockStatus() {
 	co.statusMu.Unlock()
 }
 
+// ContainerStatus is a copy of the status fields of a container, as read
+// with GetStatus.
+type ContainerStatus struct {
+	Running   bool
+	Completed bool
+	Failed    bool
+	Stopped   bool
+	Killed    bool
+	ExitCode  int
+	Run       int
+	Finished  time.Time
+}
+
+// GetStatus returns a copy of the status fields of the container, taken at
+// one moment, so that a concurrent status update cannot change them while
+// they are read.
+func (co *Container) GetStatus() ContainerStatus {
+	co.statusMu.Lock()
+	defer co.statusMu.Unlock()
+	return ContainerStatus{
+		Running:   co.Running,
+		Completed: co.Completed,
+		Failed:    co.Failed,
+		Stopped:   co.Stopped,
+		Killed:    co.Killed,
+		ExitCode:  co.ExitCode,
+		Run:       co.Run,
+		Finished:  co.Finished,
+	}
+}
+
+// SetHostIP records the address the container is reachable on. A start writes
+// it while inspects and lists of the same container read it, so it goes
+// through the status lock.
+func (co *Container) SetHostIP(ip string) {
+	co.statusMu.Lock()
+	defer co.statusMu.Unlock()
+	co.HostIP = ip
+}
+
+// GetHostIP returns the address the container is reachable on.
+func (co *Container) GetHostIP() string {
+	co.statusMu.Lock()
+	defer co.statusMu.Unlock()
+	return co.HostIP
+}
+
+// SetExitCode stores the exit code of the container. The backend calls it
+// when it reads the status of the pod, so the caller must not hold the
+// status lock.
+func (co *Container) SetExitCode(code int) {
+	co.statusMu.Lock()
+	defer co.statusMu.Unlock()
+	co.ExitCode = code
+}
+
 // MarkDied returns true the first time it is called after the container was
 // started (see ResetDied): the die event of a run is published once, also
 // when its exit is seen by more than one request.
@@ -647,25 +712,25 @@ func (co *Container) nameMatch(key string) (bool, error) {
 }
 
 // StateString returns a string that describes the state.
-func (co *Container) StateString() string {
-	if co.Running {
+func (st ContainerStatus) StateString() string {
+	if st.Running {
 		return "running"
 	}
-	if co.Stopped || co.Killed {
+	if st.Stopped || st.Killed {
 		return "dead"
 	}
-	if co.Failed {
+	if st.Failed {
 		return "dead"
 	}
-	if co.Completed {
+	if st.Completed {
 		return "exited"
 	}
 	return "created"
 }
 
 // StatusString returns a string that describes the status.
-func (co *Container) StatusString() string {
-	if co.Running {
+func (st ContainerStatus) StatusString() string {
+	if st.Running {
 		return "healthy"
 	}
 	return "unhealthy"

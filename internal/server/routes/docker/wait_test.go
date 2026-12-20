@@ -11,6 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/time/rate"
 
+	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/server/routes/common"
@@ -176,4 +177,39 @@ func TestContainerWaitErrors(t *testing.T) {
 			t.Errorf("failed test %d - expected %d, but got %d", i, tst.code, res.StatusCode)
 		}
 	}
+}
+
+// startBackend is a backend that starts a container without kubernetes.
+type startBackend struct {
+	backend.Backend
+}
+
+func (b *startBackend) StartContainer(*types.Container) (backend.DeployState, error) {
+	return backend.DeployRunning, nil
+}
+
+// TestWaitConditionDuringStart reads the wait condition of a container while
+// it is started, which is what a client that waits and a client that starts
+// do at the same time: the start writes the status fields, the wait reads
+// them. Run with -race.
+func TestWaitConditionDuringStart(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	cr := &common.ContextRouter{DB: db, Backend: &startBackend{}}
+	tainr := newWaitContainer(t, db, &types.Container{Name: "tb303-wait-start", Running: true})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 1000; i++ {
+			waitConditionMet(cr, tainr, "next-exit")
+		}
+	}()
+	for i := 0; i < 1000; i++ {
+		if err := common.StartContainer(cr, tainr); err != nil {
+			t.Fatalf("unexpected error starting container: %s", err)
+		}
+	}
+	<-done
 }

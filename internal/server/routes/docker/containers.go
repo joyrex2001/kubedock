@@ -224,12 +224,11 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 		}
 	}
 
-	tainr.LockStatus()
-	res := gin.H{"StatusCode": tainr.ExitCode}
-	if tainr.Failed {
+	st := tainr.GetStatus()
+	res := gin.H{"StatusCode": st.ExitCode}
+	if st.Failed {
 		res["Error"] = gin.H{"Message": "container failed"}
 	}
-	tainr.UnlockStatus()
 	if err := json.NewEncoder(w).Encode(res); err != nil {
 		klog.Warningf("error writing wait response: %s", err)
 	}
@@ -241,12 +240,12 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 // With condition removed, an exited container with AutoRemove set is removed
 // once attached clients have read its output.
 func waitConditionMet(cr *common.ContextRouter, tainr *types.Container, cond string) bool {
-	// released before removeContainer, which takes the lock of the container
-	tainr.LockStatus()
-	exited := tainr.Completed || tainr.Failed || tainr.Stopped || tainr.Killed
-	running := tainr.Running
-	finished := tainr.Finished
-	tainr.UnlockStatus()
+	st := tainr.GetStatus()
+	// a Failed that still runs was set by a check that could not read the
+	// pod, not by the run, so it does not end the container yet
+	exited := st.Completed || st.Stopped || st.Killed || (st.Failed && !st.Running)
+	running := st.Running
+	finished := st.Finished
 	switch cond {
 	case "not-running":
 		return exited || !running
@@ -292,7 +291,7 @@ func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
 	tainr.SignalDetach()
 	tainr.SignalStop()
 
-	if !tainr.Stopped && !tainr.Killed {
+	if st := tainr.GetStatus(); !st.Stopped && !st.Killed {
 		if err := cr.Backend.DeleteContainer(tainr); err != nil {
 			klog.Warningf("error while deleting k8s container: %s", err)
 		}
@@ -391,22 +390,21 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 	if detail {
 		common.UpdateContainerStatus(cr, tainr)
 	}
-	tainr.LockStatus()
-	defer tainr.UnlockStatus()
+	st := tainr.GetStatus()
 	if detail {
 		res["State"] = gin.H{
 			"Health": gin.H{
-				"Status": tainr.StatusString(),
+				"Status": st.StatusString(),
 			},
-			"Running":    tainr.Running,
-			"Status":     tainr.StateString(),
+			"Running":    st.Running,
+			"Status":     st.StateString(),
 			"Paused":     false,
 			"Restarting": false,
 			"OOMKilled":  false,
-			"Dead":       tainr.Failed,
+			"Dead":       st.Failed,
 			"StartedAt":  tainr.Created.Format("2006-01-02T15:04:05Z"),
-			"FinishedAt": tainr.Finished.Format("2006-01-02T15:04:05Z"),
-			"ExitCode":   tainr.ExitCode,
+			"FinishedAt": st.Finished.Format("2006-01-02T15:04:05Z"),
+			"ExitCode":   st.ExitCode,
 			"Error":      errstr,
 		}
 		res["Config"] = gin.H{
@@ -423,8 +421,8 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 		res["Created"] = tainr.Created.Format("2006-01-02T15:04:05Z")
 	} else {
 		res["Labels"] = tainr.Labels
-		res["State"] = tainr.StatusString()
-		res["Status"] = tainr.StateString()
+		res["State"] = st.StatusString()
+		res["Status"] = st.StateString()
 		res["Created"] = tainr.Created.Unix()
 		res["Ports"] = getContainerPorts(cr, tainr)
 	}
@@ -436,7 +434,8 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 func getNetworkSettingsPorts(cr *common.ContextRouter, tainr *types.Container) gin.H {
 	ports := getAvailablePorts(cr, tainr)
 	res := gin.H{}
-	if tainr.HostIP == "" {
+	ip := tainr.GetHostIP()
+	if ip == "" {
 		return res
 	}
 	for dst, prts := range ports {
@@ -447,7 +446,7 @@ func getNetworkSettingsPorts(cr *common.ContextRouter, tainr *types.Container) g
 				continue
 			}
 			pp = append(pp, map[string]string{
-				"HostIp":   tainr.HostIP,
+				"HostIp":   ip,
 				"HostPort": fmt.Sprintf("%d", src),
 			})
 			done[src] = 1
@@ -461,7 +460,8 @@ func getNetworkSettingsPorts(cr *common.ContextRouter, tainr *types.Container) g
 // as a gin.H json structure to be used in container config details.
 func getConfigExposedPorts(cr *common.ContextRouter, tainr *types.Container) gin.H {
 	res := gin.H{}
-	if tainr.HostIP == "" {
+	ip := tainr.GetHostIP()
+	if ip == "" {
 		return res
 	}
 	for dst := range getAvailablePorts(cr, tainr) {
@@ -475,7 +475,8 @@ func getConfigExposedPorts(cr *common.ContextRouter, tainr *types.Container) gin
 func getContainerPorts(cr *common.ContextRouter, tainr *types.Container) []map[string]interface{} {
 	ports := getAvailablePorts(cr, tainr)
 	res := []map[string]interface{}{}
-	if tainr.HostIP == "" {
+	ip := tainr.GetHostIP()
+	if ip == "" {
 		return res
 	}
 	for dst, prts := range ports {
@@ -485,7 +486,7 @@ func getContainerPorts(cr *common.ContextRouter, tainr *types.Container) []map[s
 				continue
 			}
 			pp := map[string]interface{}{
-				"IP":          tainr.HostIP,
+				"IP":          ip,
 				"PrivatePort": dst,
 				"Type":        "tcp",
 			}

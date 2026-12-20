@@ -26,7 +26,10 @@ func ContainerLogs(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	if !tainr.Running && !tainr.Completed {
+	// a container that failed to start but has a pod running is only
+	// marked running by a check, so one is made before answering
+	UpdateContainerStatus(cr, tainr)
+	if st := tainr.GetStatus(); !st.Running && !st.Completed {
 		httputil.Error(c, http.StatusNotFound, fmt.Errorf("container %s is not running", tainr.ShortID))
 		return
 	}

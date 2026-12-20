@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/time/rate"
 
 	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/model/types"
@@ -17,7 +18,7 @@ func TestContainerExecNotRunning(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error creating database: %s", err)
 	}
-	cr := &ContextRouter{DB: db}
+	cr := &ContextRouter{DB: db, Backend: &runningStatusBackend{}, Limiter: rate.NewLimiter(rate.Limit(10), 1)}
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
 	router.POST("/containers/:id/exec", func(c *gin.Context) { ContainerExec(cr, c) })

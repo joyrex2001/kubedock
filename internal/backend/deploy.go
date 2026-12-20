@@ -330,7 +330,7 @@ func (in *instance) reverseProxy(tainr *types.Container, ports map[int]int) {
 			err := reverseproxy.Proxy(reverseproxy.Request{
 				LocalPort:  src,
 				RemotePort: dst,
-				RemoteIP:   tainr.HostIP,
+				RemoteIP:   tainr.GetHostIP(),
 				StopCh:     stop,
 				MaxRetry:   30,
 				Listener:   in.takeListener(src),
@@ -488,8 +488,11 @@ func (in *instance) getPodMatchLabels(tainr *types.Container) map[string]string 
 // waitReadyState will wait for the deployment to be ready.
 func (in *instance) waitReadyState(tainr *types.Container, wait int) (DeployState, error) {
 	for max := 0; max < wait; max++ {
-		status, err := in.GetContainerStatus(tainr)
+		status, code, err := in.GetContainerStatus(tainr)
 		if status != DeployPending || err != nil {
+			// the container is this one, started by the caller, so its
+			// exit code, when it ended at once, belongs on it
+			tainr.SetExitCode(code)
 			return status, err
 		}
 		time.Sleep(time.Second)
@@ -497,14 +500,21 @@ func (in *instance) waitReadyState(tainr *types.Container, wait int) (DeployStat
 	return DeployFailed, fmt.Errorf("timeout starting container")
 }
 
-// GetContainerStatus will return the state of the deployed container. When
-// the container has terminated, its exit code is stored in tainr.ExitCode.
-// A container that ran and exited with a non-zero code is completed, as in
-// docker; only a container that could not be started is failed.
-func (in *instance) GetContainerStatus(tainr *types.Container) (DeployState, error) {
+// GetContainerStatus will return the state of the deployed container and,
+// when the container has terminated, its exit code. The code is returned,
+// not stored on the container: the read may run while a restart replaces
+// the container, and storing it then would put the old run's code on the
+// new one. A container that ran and exited with a non-zero code is
+// completed, as in docker; only a container that could not be started is
+// failed.
+func (in *instance) GetContainerStatus(tainr *types.Container) (DeployState, int, error) {
 	pod, err := in.cli.CoreV1().Pods(in.namespace).Get(context.Background(), tainr.GetPodName(), metav1.GetOptions{})
 	if err != nil {
-		return DeployFailed, err
+		// the pod was not read, so its state is not known: report pending
+		// with the error, not failed. A caller that polls on this must not
+		// end a run that only failed to be read, and a terminal state of
+		// the pod is reported as failed below, where the pod was read
+		return DeployPending, 0, err
 	}
 	for _, status := range pod.Status.ContainerStatuses {
 		if status.Name != "main" {
@@ -516,26 +526,25 @@ func (in *instance) GetContainerStatus(tainr *types.Container) (DeployState, err
 			term = ters
 		}
 		if term != nil {
-			tainr.ExitCode = int(term.ExitCode)
 			if term.Reason == "StartError" || term.Reason == "ContainerCannotRun" {
-				return DeployFailed, fmt.Errorf("failed to start container: %s", term.Message)
+				return DeployFailed, int(term.ExitCode), fmt.Errorf("failed to start container: %s", term.Message)
 			}
-			return DeployCompleted, nil
+			return DeployCompleted, int(term.ExitCode), nil
 		}
 		if status.RestartCount > 0 {
-			return DeployFailed, fmt.Errorf("failed to start container")
+			return DeployFailed, 0, fmt.Errorf("failed to start container")
 		}
 		if status.State.Waiting != nil && status.State.Waiting.Reason == "ImagePullBackOff" {
-			return DeployFailed, fmt.Errorf("failed to start container; error pulling image")
+			return DeployFailed, 0, fmt.Errorf("failed to start container; error pulling image")
 		}
 		if status.State.Running != nil {
-			return DeployRunning, nil
+			return DeployRunning, 0, nil
 		}
 	}
 	if pod.Status.Phase == corev1.PodFailed {
-		return DeployFailed, fmt.Errorf("failed to start container")
+		return DeployFailed, 0, fmt.Errorf("failed to start container")
 	}
-	return DeployPending, nil
+	return DeployPending, 0, nil
 }
 
 // waitInitContainerRunning will wait for a specific container in the
@@ -799,7 +808,7 @@ func (in *instance) handleDindCompleted(tainr *types.Container) error {
 
 		for event := range watcher.ResultChan() {
 			if event.Type == watch.Modified {
-				status, err := in.GetContainerStatus(tainr)
+				status, _, err := in.GetContainerStatus(tainr)
 				if err != nil {
 					klog.Errorf("error getting container status: %s", err)
 					return
