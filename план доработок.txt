@@ -1,0 +1,32 @@
+План доработки kubedock
+
+  K1. Attach-фолбэк на логи для уже завершившихся контейнеров - S, upstreamable
+  docker run-клиент: start блокируется до pod Running; сервер, падающий за <1с (brave-search без ключа), успевает завершиться до attach → k8s attach к terminated-контейнеру ошибка → mcpproxy
+  видит "no stderr output". В attach.go:15 перед RemoteAttach уже есть pod в руках - добавить проверку containerStatuses[].state.Terminated (маппинг состояний есть в deploy.go:513-532) и в этом
+  случае сыграть историю через getLogs с docker-фреймингом (ioproxy). ~30 строк. Это чинит весь класс "непонятных" падений MCP-серверов.
+
+  K2. automountServiceAccountToken: false на создаваемые поды - XS
+  Сейчас каждый MCP-сервер получает токен SA пода (дефолт - default SA namespace'а). Одна строка в buildContainer/pod spec в deploy.go (+ флаг для совместимости с testcontainers-сценариями,
+  которым это не нужно). Безопасность, которую mcpproxy сам не закроет.
+
+  K3. Named volumes за PVC - M, upstreamable
+  internal/model/types/volume.go:8-9 прямо пишет "administrative records; mounts of type volume are not backed". Для mcpproxy это смерть enable_cache_volume (uvx/npx качают всё заново на каждый
+  старт). Режим --named-volumes=pvc: при mount type=volume создавать/переиспользовать PVC по имени volume, Role + persistentvolumeclaims. На одно-узловом кластере заведётся и через local-path;
+  RWX - отдельный разговор, для start'ов хватит RWO-per-consumer или shared, если StorageClass позволяет.
+
+  K4. docker -m → limits, а не только requests - S
+  Сейчас memory из контейнера транслируется в requests без limits (README §Resource requests and limits) → жадный сервер держит квоту namespace'а request'ом и不限 по факту. Флаг
+  --memory-as-limit в маппинге deploy.go. Дешевле, чем полагаться на LimitRange.
+
+  K5. env-секреты через secretKeyRef - M
+  deploy.go:100 - container.Env = tainr.GetEnvVar(), всё открытым текстом в pod spec (видно любому get pods). Конвенция: значение env вида secret://<name>/<key> → kubedock создаёт/патчит Secret
+  (RBAC + secrets) и подставляет secretKeyRef. Со стороны mcpproxy не меняется ничего, если... нет - mcpproxy ключ в plaintext передаёт. Значит первый реалистичный шаг: kubedock сам выносит в
+  Secret env'ы, помеченные label'ом контейнера, либо все значения из "чувствительного" списка; либо патч на стороне mcpproxy позже. Обсудить дизайн отдельно.
+
+  K6. docker pull / prewarm - M
+  image.go - 15 строк, images API только трекает. Реализовать pull как k8s-Job "подтянуть образ на ноды" (или daemonset-прогрев по флагу --prewarm). Лечит handshake-timeout на первом старте
+  больших образов. mcpproxy сам pull не дёргает, так что для нас ценность = глобальный прогрев + честный docker images.
+
+  K7. Долгоживущий attach: heartbeat/reconnect - investigate
+  MCP stdio-сессия может простаивать часами; idle TCP через kube-apiserver рвётся (conntrack), kubedock этого не переживает - обрыв attach = разрыв MCP. Смотреть: keepalive на
+  SPDY/WebSocket-стриме в internal/util/attach, и есть ли у k8s exec-протокола ping. Если протокол не даёт - документировать и жить с mcpproxy-reconnect.
