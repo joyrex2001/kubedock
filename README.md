@@ -65,7 +65,7 @@ By default containers are started without any resource request configuration. Th
 
 If the values should be configured specifically for a container, they can be configured by adding `com.joyrex2001.kubedock.request-cpu`, `com.joyrex2001.kubedock.request-memory` or `com.joyrex2001.kubedock.request-ephemeral-storage` labels to the container with their specific requests (and limits). The labels take precedence over the cli configuration.
 
-If the container is started setting a maximum memory (equivalent to the Docker `--memory` option), the value is translated into the memory requests setting, without setting any value for limits. This means that the container will inherit limits from the defined `LimitRange`, but this can cause issues in case the default `limits` value is lower than the memory specified for the container. To work around this issue you can use `--ignore-container-memory` that tells Kubedock to use the requests and limits from the global or label configuration.
+If the container is started setting a maximum memory (equivalent to the Docker `--memory` option), the value is translated into the memory requests setting, without setting any value for limits. With `--memory-as-limit` it is used as the memory limit as well as the request. Without it, the container will inherit limits from the defined `LimitRange`, but this can cause issues in case the default `limits` value is lower than the memory specified for the container. To work around this issue you can use `--ignore-container-memory` that tells Kubedock to use the requests and limits from the global or label configuration.
 
 ## Node Selector
 

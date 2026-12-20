@@ -147,6 +147,7 @@ func (s *Server) getGinEngine(ctx context.Context) *gin.Engine {
 	ads := viper.GetInt64("kubernetes.active-deadline-seconds")
 
 	icm := viper.GetBool("ignore-container-memory")
+	mal := viper.GetBool("memory-as-limit")
 
 	pollRate := viper.GetFloat64("server.poll-rate")
 	pollBurst := viper.GetInt("server.poll-burst")
@@ -169,6 +170,7 @@ func (s *Server) getGinEngine(ctx context.Context) *gin.Engine {
 		NamePrefix:              podprfx,
 		ActiveDeadlineSeconds:   ads,
 		IgnoreContainerMemory:   icm,
+		MemoryAsLimit:           mal,
 		PollRate:                pollRate,
 		PollBurst:               pollBurst,
 	})
