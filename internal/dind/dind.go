@@ -1,7 +1,7 @@
 package dind
 
 import (
-	"net/http"
+	"net"
 	"net/http/httputil"
 	"net/url"
 	"os"
@@ -65,13 +65,30 @@ func (d *Dind) proxy(c *gin.Context) {
 		return
 	}
 
-	proxy := httputil.NewSingleHostReverseProxy(remote)
-	proxy.Director = func(req *http.Request) {
-		req.Header = c.Request.Header
-		req.Host = remote.Host
-		req.URL.Scheme = remote.Scheme
-		req.URL.Host = remote.Host
-		req.URL.Path = c.Param("proxyPath")
+	// a reverse proxy may have either a Director (deprecated in go 1.26) or
+	// a Rewrite, not both, so this does not start from
+	// NewSingleHostReverseProxy, which sets the first one
+	proxy := httputil.ReverseProxy{
+		Rewrite: func(pr *httputil.ProxyRequest) {
+			// pr.Out is the clone that is sent, with the hop by hop headers
+			// already taken out of it: it must not be replaced with the
+			// headers of the request that came in, as that puts
+			// Connection, Proxy-Authorization and the rest back
+			pr.Out.Host = remote.Host
+			pr.Out.URL.Scheme = remote.Scheme
+			pr.Out.URL.Host = remote.Host
+			pr.Out.URL.Path = c.Param("proxyPath")
+			// in Rewrite mode the proxy strips the forwarding headers of
+			// the request that came in before Rewrite runs, so hand the
+			// chain back. This hop is appended by hand, as
+			// SetXForwarded drops the whole chain when RemoteAddr does
+			// not parse as host:port, which it does not on the unix
+			// socket this proxy listens on
+			pr.Out.Header["X-Forwarded-For"] = pr.In.Header["X-Forwarded-For"]
+			if host, _, err := net.SplitHostPort(pr.Out.RemoteAddr); err == nil {
+				pr.Out.Header["X-Forwarded-For"] = append(pr.Out.Header["X-Forwarded-For"], host)
+			}
+		},
 	}
 
 	proxy.ServeHTTP(c.Writer, c.Request)
