@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"io/fs"
@@ -34,8 +35,8 @@ type Backend interface {
 	GetFileModeInContainer(tainr *types.Container, path string) (fs.FileMode, error)
 	FileExistsInContainer(tainr *types.Container, path string) (bool, error)
 	ExecContainer(*types.Container, *types.Exec, io.Reader, io.Writer) (int, error)
-	GetLogs(*types.Container, *LogOptions, chan struct{}, io.Writer) error
-	GetLogsRaw(*types.Container, *LogOptions, chan struct{}, io.Writer) error
+	GetLogs(context.Context, *types.Container, *LogOptions, chan struct{}, io.Writer) error
+	GetLogsRaw(context.Context, *types.Container, *LogOptions, chan struct{}, io.Writer) error
 	GetImageExposedPorts(string) (map[string]struct{}, error)
 }
 

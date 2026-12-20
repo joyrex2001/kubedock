@@ -1,6 +1,7 @@
 package backend
 
 import (
+	"context"
 	"io"
 	"testing"
 
@@ -44,7 +45,7 @@ func TestGetLogs(t *testing.T) {
 	for i, tst := range tests {
 		r, w := io.Pipe()
 		stop := make(chan struct{}, 1)
-		res := tst.kub.GetLogs(tst.in, &logOpts, stop, w)
+		res := tst.kub.GetLogs(context.Background(), tst.in, &logOpts, stop, w)
 		if (res != nil && !tst.out) || (res == nil && tst.out) {
 			t.Errorf("failed test %d - unexpected return value %s", i, res)
 		}
