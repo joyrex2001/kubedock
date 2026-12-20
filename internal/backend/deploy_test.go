@@ -755,7 +755,7 @@ func TestAddVolumes(t *testing.T) {
 	}{
 		{in: &types.Container{}, count: 0},
 		{in: &types.Container{Binds: []string{".:/remote:rw"}}, count: 1},
-		{in: &types.Container{Binds: []string{".:/remote:rw", "deploy_test.go:/tmp/gogo.go"}}, count: 2},
+		{in: &types.Container{Binds: []string{".:/remote:rw", "./deploy_test.go:/tmp/gogo.go"}}, count: 2},
 		{in: &types.Container{Binds: []string{".:/remote:rw", "xxx:/tmp/gogo.go"}}, count: 1},
 	}
 
@@ -777,6 +777,30 @@ func TestAddVolumes(t *testing.T) {
 	}
 }
 
+// A read-only folder bind mounts read-only in the container, but the init
+// container extracts the host folder into it, so its mount stays writable.
+func TestAddVolumesReadOnlyFolderInitMountIsWritable(t *testing.T) {
+	pod := &corev1.Pod{
+		Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{Name: "main"}},
+		},
+	}
+	kub := &instance{cli: fake.NewSimpleClientset()}
+	tainr := &types.Container{Binds: []string{".:/remote:ro"}}
+	if err := kub.addVolumes(tainr, pod); err != nil {
+		t.Fatalf("expected no error but got: %v", err)
+	}
+	if len(pod.Spec.InitContainers) != 1 || len(pod.Spec.InitContainers[0].VolumeMounts) != 1 {
+		t.Fatalf("expected one init container with one mount, got %+v", pod.Spec.InitContainers)
+	}
+	if pod.Spec.InitContainers[0].VolumeMounts[0].ReadOnly {
+		t.Errorf("expected the init container mount to be writable")
+	}
+	if len(pod.Spec.Containers[0].VolumeMounts) != 1 || !pod.Spec.Containers[0].VolumeMounts[0].ReadOnly {
+		t.Errorf("expected the main container mount to be read-only, got %+v", pod.Spec.Containers[0].VolumeMounts)
+	}
+}
+
 func TestAddVolumesAndPreArchives(t *testing.T) {
 	tests := []struct {
 		in    *types.Container
@@ -784,7 +808,7 @@ func TestAddVolumesAndPreArchives(t *testing.T) {
 	}{
 		{
 			in: &types.Container{
-				Binds:       []string{".:/remote:rw", "deploy_test.go:/tmp/gogo.go"},
+				Binds:       []string{".:/remote:rw", "./deploy_test.go:/tmp/gogo.go"},
 				PreArchives: []types.PreArchive{{Path: "/", Archive: tarMulti}, {Path: "/", Archive: tarSingle}},
 			},
 			count: 3,
