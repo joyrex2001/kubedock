@@ -1347,9 +1347,53 @@ func TestAddPreArchivesItemModeMasked(t *testing.T) {
 	}
 }
 
-// A read of the status of a terminated pod returns its exit code and
-// leaves the container alone, so a read that runs while a restart replaces
-// the container cannot put the old run's code on the new one.
+
+func TestStartContainerServiceAccountToken(t *testing.T) {
+	boolPtr := func(v bool) *bool { return &v }
+	completed := func() *corev1.Pod {
+		p := &corev1.Pod{Status: corev1.PodStatus{
+			ContainerStatuses: []corev1.ContainerStatus{
+				{Name: "main", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed"}}},
+			},
+		}}
+		return p
+	}
+	mounted := completed()
+	mounted.Spec.AutomountServiceAccountToken = boolPtr(true)
+	tests := []struct {
+		kub  *instance
+		want *bool
+	}{
+		{
+			// the field decides when the pod template does not
+			kub:  &instance{namespace: "default", cli: fake.NewSimpleClientset(), podTemplate: completed(), timeOut: 10},
+			want: boolPtr(false),
+		},
+		{
+			// the option mounts it
+			kub:  &instance{namespace: "default", cli: fake.NewSimpleClientset(), podTemplate: completed(), timeOut: 10, mountSAToken: true},
+			want: boolPtr(true),
+		},
+		{
+			// a pod template that says so keeps its say
+			kub:  &instance{namespace: "default", cli: fake.NewSimpleClientset(), podTemplate: mounted, timeOut: 10},
+			want: boolPtr(true),
+		},
+	}
+	for i, tst := range tests {
+		if _, err := tst.kub.StartContainer(&types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit"}); err != nil {
+			t.Errorf("failed test %d - unexpected return value %s", i, err)
+		}
+		o, err := tst.kub.cli.(*fake.Clientset).Tracker().Get(schema.GroupVersionResource{Version: "v1", Resource: "pods"}, "default", "kubedock-f1spirit-tb303")
+		if err != nil {
+			t.Errorf("failed test %d - unexpected return value %s", i, err)
+		}
+		if got := o.(*corev1.Pod).Spec.AutomountServiceAccountToken; got == nil || *got != *tst.want {
+			t.Errorf("failed test %d - expected automountServiceAccountToken %v, but got %v", i, *tst.want, got)
+		}
+	}
+}
+
 func TestGetContainerStatusLeavesTheContainerAlone(t *testing.T) {
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
