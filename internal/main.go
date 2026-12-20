@@ -113,6 +113,8 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 	waitklt := viper.GetBool("kubernetes.wait-kubelet-ready")
 	revprox := viper.GetBool("reverse-proxy") && !viper.GetBool("port-forward")
 	cphelper := viper.GetBool("enable-copy-helper")
+	nvols := viper.GetString("named-volumes")
+	nvsize := viper.GetString("named-volume-size")
 
 	optlog := ""
 	imgps := []string{}
@@ -127,6 +129,9 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 	}
 	if cphelper {
 		klog.Infof("copy helper enabled")
+	}
+	if nvols != "" {
+		klog.Infof("docker volumes backed by %s (%s each)", nvols, nvsize)
 	}
 
 	kuburl, err := getKubedockURL()
@@ -152,6 +157,9 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 		WaitKubeletReady:        waitklt,
 		ReverseProxy:            revprox,
 		EnableCopyHelper:        cphelper,
+
+		NamedVolumes:    nvols,
+		NamedVolumeSize: nvsize,
 	})
 }
 
