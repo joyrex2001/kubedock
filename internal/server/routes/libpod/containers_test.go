@@ -23,6 +23,7 @@ func TestContainerListDoesNotPoll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("new context router: %s", err)
 	}
+	cr.SetWatching(true)
 	// one turn every hour, and its one token taken: a wait for a turn does
 	// not come back before the test does
 	cr.Limiter = rate.NewLimiter(rate.Every(time.Hour), 1)
