@@ -891,22 +891,36 @@ func (in *instance) copyVolumeFolders(tainr *types.Container, wait int) error {
 	volumes := tainr.GetVolumeFolders()
 	for dst, src := range volumes {
 		reader, writer := io.Pipe()
+		packed := make(chan error, 1)
 		go func() {
-			defer writer.Close()
-			if err := tar.PackFolder(src, writer); err != nil {
-				klog.Errorf("error during tar: %s", err)
-				return
+			err := tar.PackFolder(src, writer)
+			if err != nil {
+				// let the tar that extracts the archive fail as well,
+				// rather than have it read a clean end of a truncated one
+				writer.CloseWithError(err)
+			} else {
+				writer.Close()
 			}
+			packed <- err
 		}()
-		if err := exec.RemoteCmd(exec.Request{
+		copyErr := exec.RemoteCmd(exec.Request{
 			Client:     in.cli,
 			RestConfig: in.cfg,
 			Pod:        *pod,
 			Container:  SetupInitContainerName,
 			Cmd:        []string{"tar", "-xf", "-", "-C", dst},
 			Stdin:      reader,
-		}); err != nil {
-			klog.Warningf("error during copy: %s", err)
+		})
+		// the command is over: unblock the packing, which would wait on a
+		// pipe that nobody reads anymore (an io.Pipe has no deadline)
+		writer.Close()
+		packErr := <-packed
+		reader.Close()
+		if copyErr != nil {
+			return fmt.Errorf("error copying volume %s to %s: %w", src, dst, copyErr)
+		}
+		if packErr != nil {
+			return fmt.Errorf("error archiving volume %s: %w", src, packErr)
 		}
 	}
 
