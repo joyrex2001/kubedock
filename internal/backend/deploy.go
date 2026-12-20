@@ -148,6 +148,10 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 		}
 	}
 
+	if err := in.addNamedVolumes(tainr, pod); err != nil {
+		return DeployFailed, err
+	}
+
 	if tainr.HasPreArchives() {
 		if err := in.addPreArchives(tainr, pod); err != nil {
 			return DeployFailed, err
@@ -441,8 +445,8 @@ func (in *instance) getLabels(labels map[string]string, tainr *types.Container) 
 		labels[k] = v
 	}
 	for k, v := range tainr.Labels {
-		kk := in.toKubernetesKey(k)
-		kv := in.toKubernetesValue(v)
+		kk := toKubernetesKey(k)
+		kv := toKubernetesValue(v)
 		if kk == "" && k != "" {
 			klog.V(3).Infof("not adding `%s` as a label: incompatible key", k)
 			continue
@@ -618,12 +622,15 @@ func (in *instance) addVolumes(tainr *types.Container, pod *corev1.Pod) error {
 
 	volumes := []corev1.Volume{}
 	mounts := []corev1.VolumeMount{}
+	// the mounts of the local paths, to read their read-only flag, which
+	// GetVolumeFolders and GetVolumeFiles drop
+	local := tainr.GetVolumeMounts()
 
 	for dst := range tainr.GetVolumeFolders() {
-		id := in.toKubernetesName(dst)
+		id := toKubernetesName(dst)
 		volumes = append(volumes,
 			corev1.Volume{Name: id, VolumeSource: corev1.VolumeSource{EmptyDir: &corev1.EmptyDirVolumeSource{}}})
-		mounts = append(mounts, corev1.VolumeMount{Name: id, MountPath: dst})
+		mounts = append(mounts, corev1.VolumeMount{Name: id, MountPath: dst, ReadOnly: local[dst].ReadOnly})
 	}
 
 	vfiles := tainr.GetVolumeFiles()
@@ -646,11 +653,19 @@ func (in *instance) addVolumes(tainr *types.Container, pod *corev1.Pod) error {
 				Name:      "vfiles",
 				MountPath: dst,
 				SubPath:   in.fileID(src),
+				ReadOnly:  local[dst].ReadOnly,
 			})
 		}
 	}
 
-	initContainer.VolumeMounts = append(initContainer.VolumeMounts, mounts...)
+	// the init container extracts the host folder into the mount, so it
+	// needs it writable even when the container itself mounts it read-only
+	initMounts := make([]corev1.VolumeMount, len(mounts))
+	for i, m := range mounts {
+		m.ReadOnly = false
+		initMounts[i] = m
+	}
+	initContainer.VolumeMounts = append(initContainer.VolumeMounts, initMounts...)
 	pod.Spec.InitContainers = []corev1.Container{*initContainer}
 	pod.Spec.Volumes = append(pod.Spec.Volumes, volumes...)
 	pod.Spec.Containers[0].VolumeMounts = append(pod.Spec.Containers[0].VolumeMounts, mounts...)

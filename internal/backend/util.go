@@ -11,23 +11,23 @@ import (
 
 // toKubernetesValue will create a nice kubernetes string that can be used as a
 // key out of given random string.
-func (in *instance) toKubernetesKey(v string) string {
-	return in.replaceValueWithPatterns(v, "", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-\./]`, `[-_\./]*$`)
+func toKubernetesKey(v string) string {
+	return replaceValueWithPatterns(v, "", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-\./]`, `[-_\./]*$`)
 }
 
 // toKubernetesValue will create a nice kubernetes string that can be used as a
 // value out of given random string.
-func (in *instance) toKubernetesValue(v string) string {
-	return in.replaceValueWithPatterns(v, "", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-\.]`, `[-_\.]*$`)
+func toKubernetesValue(v string) string {
+	return replaceValueWithPatterns(v, "", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-\.]`, `[-_\.]*$`)
 }
 
 // toKubernetesNamewill create a nice kubernetes string that can be used as a
 // value out of given random string.
-func (in *instance) toKubernetesName(v string) string {
-	return in.replaceValueWithPatterns(v, "undef", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-]`, `[-_\.]*$`)
+func toKubernetesName(v string) string {
+	return replaceValueWithPatterns(v, "undef", `^[^A-Za-z0-9]+`, `[^A-Za-z0-9-]`, `[-_\.]*$`)
 }
 
-func (in *instance) replaceValueWithPatterns(v, def string, pt ...string) string {
+func replaceValueWithPatterns(v, def string, pt ...string) string {
 	for _, exp := range pt {
 		re := regexp.MustCompile(exp)
 		v = re.ReplaceAllString(v, ``)

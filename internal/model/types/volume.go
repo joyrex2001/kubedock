@@ -5,9 +5,9 @@ import (
 	"time"
 )
 
-// Volume describes the details of a named volume. Volumes are only
-// administrative records; container mounts of type volume are not backed
-// by storage.
+// Volume describes the details of a named volume. Volumes are administrative
+// records; whether mounting a volume is backed by storage depends on the
+// --named-volumes option, see the Backend for that.
 type Volume struct {
 	Name    string
 	Labels  map[string]string

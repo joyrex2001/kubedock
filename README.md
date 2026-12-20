@@ -37,7 +37,9 @@ Volumes are implemented by copying the source content to the container by means 
 
 Volumes are one-way copies and ephemeral. This typically means, any data that is written into the volume is not available locally. This also means that mounts to devices, or sockets are not supported (e.g. mounting a docker-socket). Volumes that point to a single file will be converted to a configmap (and are always implicitly read-only).
 
-Named volumes can be created, listed, inspected and removed via the volume api (e.g. by docker compose), but are not backed by storage. Mounts of type volume are ignored; the container writes to its own ephemeral filesystem, and the data is not shared between containers or kept when the container is recreated.
+Named volumes can be created, listed, inspected and removed via the volume api (e.g. by docker compose). By default they are not backed by storage: mounts of type volume, and binds that name a volume rather than a local path (`-v cache:/data`), are ignored; the container writes to its own ephemeral filesystem, and the data is not shared between containers or kept when the container is recreated.
+
+With `--named-volumes=pvc` every named volume is backed by a persistent volume claim (`kdvol-<name>` in the kubedock namespace, `ReadWriteOnce`, requesting `--named-volume-size`, 1Gi by default). The claim is created when a volume is created through the volume api or when a container mounts it, is reused by every container that mounts it, and is deleted with the volume (`docker volume rm` / `docker volume prune`). Claims are not labeled as kubedock resources, so they outlive the containers and the kubedock instance and are only removed through the volume api. This needs create/get/list/delete rights on `persistentvolumeclaims`, and `ReadWriteOnce` means containers using the same volume on different nodes need a storage class that supports it.
 
 A copy into a container streams from the client to the container. A copy out of a container goes through a temporary file in `$TMPDIR` (`/tmp` by default), as its size is sent before its content; kubedock holds neither in memory, except a copy to a container that has not started when `--pre-archive` is on.
 
@@ -101,7 +103,7 @@ Kubedock detects if a docker-socket is bound, and will add a kubedock-sidecar pr
 
 ## Service Account RBAC
 
-As a reference, the below role can be used to manage the permissions of the service account that is used to run kubedock in a cluster. The uncommented rules are the minimal permissions. Depending on use, the additional (commented) rules are required as well: `leases` for `--lock`, `pods/attach` to attach to a running container or with stdin (for example `docker run -i`), and `pods/portforward` for `--port-forward`.
+As a reference, the below role can be used to manage the permissions of the service account that is used to run kubedock in a cluster. The uncommented rules are the minimal permissions. Depending on use, the additional (commented) rules are required as well: `leases` for `--lock`, `pods/attach` to attach to a running container or with stdin (for example `docker run -i`), `pods/portforward` for `--port-forward`, and `persistentvolumeclaims` for `--named-volumes`.
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -135,6 +137,9 @@ rules:
 # - apiGroups: [""]
 #   resources: ["pods/portforward"]
 #   verbs: ["create"]
+# - apiGroups: [""]
+#   resources: ["persistentvolumeclaims"]
+#   verbs: ["create", "get", "list", "delete"]
 ```
 
 # See also

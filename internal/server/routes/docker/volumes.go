@@ -2,12 +2,14 @@ package docker
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"k8s.io/klog"
 
+	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 	"github.com/joyrex2001/kubedock/internal/server/filter"
 	"github.com/joyrex2001/kubedock/internal/server/httputil"
@@ -63,6 +65,12 @@ func VolumesCreate(cr *common.ContextRouter, c *gin.Context) {
 	}
 	if in.Name != "" {
 		if vol, err := cr.DB.GetVolume(in.Name); err == nil {
+			// the record can exist without its storage, as a container that
+			// mounts a volume creates the record before it starts
+			if err := cr.Backend.CreateVolume(vol.Name); err != nil {
+				httputil.Error(c, http.StatusInternalServerError, err)
+				return
+			}
 			c.JSON(http.StatusCreated, getVolumeResponse(vol))
 			return
 		}
@@ -71,7 +79,18 @@ func VolumesCreate(cr *common.ContextRouter, c *gin.Context) {
 		Name:   in.Name,
 		Labels: in.Labels,
 	}
+	// saved before the storage is created, as an anonymous volume gets the
+	// name of its claim from here, and every one of them would otherwise ask
+	// for the storage of the same nameless volume
 	if err := cr.DB.SaveVolume(vol); err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+	if err := cr.Backend.CreateVolume(vol.Name); err != nil {
+		// do not leave a record behind for storage that was not created
+		if derr := cr.DB.DeleteVolume(vol); derr != nil {
+			klog.Warningf("error removing the record of volume %s: %s", vol.Name, derr)
+		}
 		httputil.Error(c, http.StatusInternalServerError, err)
 		return
 	}
@@ -87,6 +106,14 @@ func VolumesDelete(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
+	if volumeInUse(cr, vol.Name) {
+		httputil.Error(c, http.StatusConflict, fmt.Errorf("volume %s is mounted by a container", vol.Name))
+		return
+	}
+	if err := cr.Backend.DeleteVolume(vol.Name); err != nil {
+		httputil.Error(c, http.StatusInternalServerError, err)
+		return
+	}
 	if err := cr.DB.DeleteVolume(vol); err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)
 		return
@@ -94,8 +121,9 @@ func VolumesDelete(cr *common.ContextRouter, c *gin.Context) {
 	c.Writer.WriteHeader(http.StatusNoContent)
 }
 
-// VolumesPrune - Delete unused volumes. Volumes are never backed by
-// storage, so every volume matching the filters counts as unused.
+// VolumesPrune - Delete unused volumes. A volume that a container of this
+// kubedock instance mounts counts as in use; after a restart, when the
+// containers are forgotten, no volume counts as in use.
 // https://docs.docker.com/engine/api/v1.44/#tag/Volume/operation/VolumePrune
 // POST "/volumes/prune"
 func VolumesPrune(cr *common.ContextRouter, c *gin.Context) {
@@ -113,6 +141,13 @@ func VolumesPrune(cr *common.ContextRouter, c *gin.Context) {
 		if !filtr.Match(vol) {
 			continue
 		}
+		if volumeInUse(cr, vol.Name) {
+			continue
+		}
+		if err := cr.Backend.DeleteVolume(vol.Name); err != nil {
+			klog.Warningf("error deleting storage of volume %s: %s", vol.Name, err)
+			continue
+		}
 		if err := cr.DB.DeleteVolume(vol); err != nil {
 			klog.Warningf("error deleting volume %s: %s", vol.Name, err)
 			continue
@@ -123,6 +158,40 @@ func VolumesPrune(cr *common.ContextRouter, c *gin.Context) {
 		"VolumesDeleted": deleted,
 		"SpaceReclaimed": 0,
 	})
+}
+
+// volumeInUse will return true if a container that this kubedock knows about
+// mounts given volume. Failing to look the containers up counts as in use,
+// as deleting the storage of a running container cannot be undone.
+func volumeInUse(cr *common.ContextRouter, name string) bool {
+	tainrs, err := cr.DB.GetContainers()
+	if err != nil {
+		klog.Warningf("error getting containers to check volume %s: %s", name, err)
+		return true
+	}
+	// compare by the claim the volume is backed by, not by the name asked
+	// for: names that only differ in case or in characters kubernetes drops
+	// share one claim, and removing one of them would remove the storage of
+	// a container mounting the other
+	claim := backend.VolumeClaimName(name)
+	for _, tainr := range tainrs {
+		// Removed is written with the container locked, so it cannot be read
+		// here without it: a remove of a container running at the same time
+		// is otherwise a race on that bool
+		tainr.Lock()
+		removed := tainr.Removed
+		mounts := tainr.GetNamedVolumes()
+		tainr.Unlock()
+		if removed {
+			continue
+		}
+		for _, mount := range mounts {
+			if backend.VolumeClaimName(mount.Source) == claim {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // getVolumeResponse will return the docker api representation of a volume.

@@ -49,6 +49,8 @@ The `server` command is the actual kubedock server, and is the command to start 
 |server|--poll-rate|0|POLL_RATE|Maximum polling requests per second towards the backend (0 uses default of 1)|
 |server|--poll-burst|0|POLL_BURST|Maximum burst of poll requests towards the backend (0 uses default of 3)|
 |server|--wait-kubelet-ready|false|WAIT_KUBELET_READY|Wait until the kubelet of the node a container runs on serves logs before using the container|
+|server|--named-volumes||NAMED_VOLUMES|Back docker volumes (mounts of type volume, and binds of a name rather than a path) with storage; 'pvc' uses a persistent volume claim per volume, which needs create/get/list/delete rights on persistentvolumeclaims|
+|server|--named-volume-size|1Gi|NAMED_VOLUME_SIZE|Storage requested for the persistent volume claim of a docker volume|
 |dind|--unix-socket|/var/run/docker.sock||Unix socket to listen to|
 |dind|--kubedock-url|||Kubedock url to proxy requests to|
 |dind|--verbosity / -v|1|VERBOSITY|Log verbosity level|

@@ -74,16 +74,15 @@ func TestToKubernetesValue(t *testing.T) {
 	}
 
 	for i, tst := range tests {
-		kub := &instance{}
-		key := kub.toKubernetesKey(tst.in)
+		key := toKubernetesKey(tst.in)
 		if key != tst.key {
 			t.Errorf("failed test %d - expected key %s, but got %s", i, tst.key, key)
 		}
-		value := kub.toKubernetesValue(tst.in)
+		value := toKubernetesValue(tst.in)
 		if value != tst.value {
 			t.Errorf("failed test %d - expected value %s, but got %s", i, tst.value, value)
 		}
-		name := kub.toKubernetesName(tst.in)
+		name := toKubernetesName(tst.in)
 		if name != tst.name {
 			t.Errorf("failed test %d - expected name %s, but got %s", i, tst.name, name)
 		}
