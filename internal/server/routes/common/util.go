@@ -131,6 +131,12 @@ func UpdateContainerStatus(ctx context.Context, cr *ContextRouter, tainr *types.
 			// check can still see the run going
 			tainr.Running = false
 		}
+	} else if status == backend.DeployRunning {
+		// the pod answered that its container runs, so what marked it failed
+		// before was a check that could not read the pod, not the container.
+		// Nothing else clears the flag: a container that stayed failed kept
+		// answering Dead in the inspect and made a wait return at once
+		tainr.Failed = false
 	}
 	if err == nil && status == backend.DeployRunning {
 		// the pod runs, so what marked the container failed was a
