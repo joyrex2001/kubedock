@@ -31,7 +31,7 @@ func (s *Server) Run(ctx context.Context) error {
 		gin.SetMode(gin.ReleaseMode)
 	}
 
-	router := s.getGinEngine()
+	router := s.getGinEngine(ctx)
 	router.SetTrustedProxies(nil)
 
 	socket := viper.GetString("server.socket")
@@ -78,7 +78,7 @@ func (s *Server) Run(ctx context.Context) error {
 
 // getGinEngine will return a gin.Engine router and configure the
 // appropriate middleware.
-func (s *Server) getGinEngine() *gin.Engine {
+func (s *Server) getGinEngine(ctx context.Context) *gin.Engine {
 	router := gin.New()
 	router.Use(httputil.VersionAliasMiddleware(router))
 	router.Use(gin.Logger())
@@ -171,6 +171,13 @@ func (s *Server) getGinEngine() *gin.Engine {
 	})
 	if err != nil {
 		klog.Errorf("error setting up context: %s", err)
+	}
+
+	watch := viper.GetBool("server.status-watch")
+	if watch {
+		go common.WatchContainerStatus(ctx, cr)
+	} else {
+		klog.Infof("pod watch disabled, the state of a container follows its pod only when a request asks for it")
 	}
 
 	routes.RegisterDockerRoutes(router, cr)

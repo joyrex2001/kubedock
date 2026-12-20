@@ -166,10 +166,13 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 		}
 	}
 
-	duplicateRequest, err := in.createPod(pod, in.timeOut)
+	created, duplicateRequest, err := in.createPod(pod, in.timeOut)
 	if err != nil {
 		return DeployFailed, err
 	}
+	// the pod of this run, so a change of the pod a restart replaced is
+	// told apart from a change of the one that runs now
+	tainr.SetPodUID(string(created.UID))
 
 	if tainr.HasVolumes() || tainr.HasPreArchives() {
 		if err := in.copyVolumeFolders(tainr, in.timeOut); err != nil {
@@ -234,36 +237,36 @@ func (in *instance) deletePod(tainr *types.Container) {
 // createPod creates the given pod. If a pod with the same name already exists
 // and is being deleted, which is what a stop or kill of the container leaves
 // behind, it waits until that pod is gone and then creates the pod, rather
-// than using a pod that is about to disappear. It returns true if the pod
-// already exists, belongs to the container and is not being deleted (a
-// duplicate start request); a pod with the same name that something else
-// created is an error.
-func (in *instance) createPod(pod *corev1.Pod, wait int) (bool, error) {
+// than using a pod that is about to disappear. It returns the pod that runs
+// the container, and true if the pod already existed, belongs to the
+// container and is not being deleted (a duplicate start request); a pod with
+// the same name that something else created is an error.
+func (in *instance) createPod(pod *corev1.Pod, wait int) (*corev1.Pod, bool, error) {
 	for try := 0; try <= wait; try++ {
-		_, err := in.cli.CoreV1().Pods(in.namespace).Create(context.Background(), pod, metav1.CreateOptions{})
+		created, err := in.cli.CoreV1().Pods(in.namespace).Create(context.Background(), pod, metav1.CreateOptions{})
 		if err == nil {
-			return false, nil
+			return created, false, nil
 		}
 		if !errors.IsAlreadyExists(err) {
-			return false, err
+			return nil, false, err
 		}
 		cur, err := in.cli.CoreV1().Pods(in.namespace).Get(context.Background(), pod.Name, metav1.GetOptions{})
 		if errors.IsNotFound(err) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return nil, false, err
 		}
 		if cur.DeletionTimestamp == nil {
 			if !podOf(cur, pod.Labels[config.LabelContainerID]) {
-				return false, fmt.Errorf("pod %s already exists and was not created by kubedock for this container", pod.Name)
+				return nil, false, fmt.Errorf("pod %s already exists and was not created by kubedock for this container", pod.Name)
 			}
-			return true, nil
+			return cur, true, nil
 		}
 		klog.V(2).Infof("pod %s is being deleted, waiting until it is gone", pod.Name)
 		time.Sleep(time.Second)
 	}
-	return false, fmt.Errorf("timeout waiting for pod %s to be deleted", pod.Name)
+	return nil, false, fmt.Errorf("timeout waiting for pod %s to be deleted", pod.Name)
 }
 
 // CreatePortForwards sets up port-forwards for all available ports that
@@ -516,6 +519,19 @@ func (in *instance) GetContainerStatus(tainr *types.Container) (DeployState, int
 		// the pod is reported as failed below, where the pod was read
 		return DeployPending, 0, err
 	}
+	state, term, err := podDeployState(pod)
+	code := 0
+	if term != nil {
+		code = int(term.ExitCode)
+	}
+	return state, code, err
+}
+
+// podDeployState maps the status of a pod to the state of the container it
+// runs, to the state it ended with when it did end, and to the error of a
+// container that never started. A container that is still running has no state
+// to end with, and no error to report.
+func podDeployState(pod *corev1.Pod) (DeployState, *corev1.ContainerStateTerminated, error) {
 	for _, status := range pod.Status.ContainerStatuses {
 		if status.Name != "main" {
 			continue
@@ -527,24 +543,24 @@ func (in *instance) GetContainerStatus(tainr *types.Container) (DeployState, int
 		}
 		if term != nil {
 			if term.Reason == "StartError" || term.Reason == "ContainerCannotRun" {
-				return DeployFailed, int(term.ExitCode), fmt.Errorf("failed to start container: %s", term.Message)
+				return DeployFailed, term, fmt.Errorf("failed to start container: %s", term.Message)
 			}
-			return DeployCompleted, int(term.ExitCode), nil
+			return DeployCompleted, term, nil
 		}
 		if status.RestartCount > 0 {
-			return DeployFailed, 0, fmt.Errorf("failed to start container")
+			return DeployFailed, nil, fmt.Errorf("failed to start container")
 		}
 		if status.State.Waiting != nil && status.State.Waiting.Reason == "ImagePullBackOff" {
-			return DeployFailed, 0, fmt.Errorf("failed to start container; error pulling image")
+			return DeployFailed, nil, fmt.Errorf("failed to start container; error pulling image")
 		}
 		if status.State.Running != nil {
-			return DeployRunning, 0, nil
+			return DeployRunning, nil, nil
 		}
 	}
 	if pod.Status.Phase == corev1.PodFailed {
-		return DeployFailed, 0, fmt.Errorf("failed to start container")
+		return DeployFailed, nil, fmt.Errorf("failed to start container")
 	}
-	return DeployPending, 0, nil
+	return DeployPending, nil, nil
 }
 
 // waitInitContainerRunning will wait for a specific container in the
