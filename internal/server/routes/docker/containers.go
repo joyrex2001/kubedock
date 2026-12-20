@@ -165,7 +165,13 @@ func getContainerCreateRequest(c *gin.Context, cr *common.ContextRouter) (*Conta
 		in.Labels[types.LabelActiveDeadlineSeconds] = fmt.Sprintf("%d", cr.Config.ActiveDeadlineSeconds)
 	}
 	if in.HostConfig.Memory != 0 && !cr.Config.IgnoreContainerMemory {
-		in.Labels[types.LabelRequestMemory] = fmt.Sprintf("%d", in.HostConfig.Memory)
+		mem := fmt.Sprintf("%d", in.HostConfig.Memory)
+		if cr.Config.MemoryAsLimit {
+			// what the container asked for becomes its cap as well, so that it
+			// can not grow past the memory it declared
+			mem = mem + "," + mem
+		}
+		in.Labels[types.LabelRequestMemory] = mem
 	}
 	if in.HostConfig.NanoCpus != 0 {
 		in.Labels[types.LabelRequestCPU] = fmt.Sprintf("%dn", in.HostConfig.NanoCpus)

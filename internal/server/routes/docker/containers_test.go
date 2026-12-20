@@ -264,6 +264,7 @@ func TestGetContainerNames(t *testing.T) {
 func TestGetContainerCreateRequestLabelRequestMemory(t *testing.T) {
 	tests := []struct {
 		ignoreCtnrMem bool
+		memoryAsLimit bool
 		body          string
 		expected      string
 	}{
@@ -282,6 +283,21 @@ func TestGetContainerCreateRequestLabelRequestMemory(t *testing.T) {
 			body:          "{\"Name\": \"Foo\",\"HostConfig\":{\"Memory\": 1024}}",
 			expected:      "1Gi,2Gi",
 		},
+		{
+			// the memory of the container caps it as well as reserving it
+			ignoreCtnrMem: false,
+			memoryAsLimit: true,
+			body:          "{\"Name\": \"Foo\",\"HostConfig\":{\"Memory\": 1024}}",
+			expected:      "1024,1024",
+		},
+		{
+			// without memory in the request, the configured request/limit
+			// is used as it is
+			ignoreCtnrMem: false,
+			memoryAsLimit: true,
+			body:          "{\"Name\": \"Foo\"}",
+			expected:      "1Gi,2Gi",
+		},
 	}
 	for i, tst := range tests {
 		c := &gin.Context{
@@ -293,6 +309,7 @@ func TestGetContainerCreateRequestLabelRequestMemory(t *testing.T) {
 			Config: common.Config{
 				RequestMemory:         "1Gi,2Gi",
 				IgnoreContainerMemory: tst.ignoreCtnrMem,
+				MemoryAsLimit:         tst.memoryAsLimit,
 			},
 		}
 		ccr, err := getContainerCreateRequest(c, cr)
