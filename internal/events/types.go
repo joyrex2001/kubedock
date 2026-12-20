@@ -19,6 +19,8 @@ const (
 	Container = "container"
 	// Type defines the filter type Type
 	Type = "type"
+	// Event defines the filter type Event, the action of the event
+	Event = "event"
 	// Label defines the filter type label
 	Label = "label"
 	// Create defines the event action create (container)
