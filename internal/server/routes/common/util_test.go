@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -14,6 +15,39 @@ import (
 	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
+
+// A status check that does not fit the cap of polls towards kubernetes waits
+// for its turn. Dropping it leaves the container running until the clients
+// that poll harder leave a turn over, and a client waiting for the exit of the
+// container waits for that too.
+func TestUpdateContainerStatusWaitsForItsTurn(t *testing.T) {
+	be := &statusBackend{states: []backend.DeployState{backend.DeployCompleted}}
+	cr := &ContextRouter{Backend: be, Events: events.New(), Limiter: rate.NewLimiter(rate.Limit(1), 1)}
+	cr.Limiter.Allow() // spend the turn the limiter starts with
+	tainr := &types.Container{ID: "1234", Running: true}
+	blocked := time.Now()
+	UpdateContainerStatus(context.Background(), cr, tainr)
+	if !tainr.Completed {
+		t.Errorf("expected the container to be seen as completed, but it is running=%t", tainr.Running)
+	}
+	if d := time.Since(blocked); d < 100*time.Millisecond {
+		t.Errorf("expected the check to wait for its turn, but it ran after %s", d)
+	}
+}
+
+// A client that left does not leave a check queued for a turn it no longer needs.
+func TestUpdateContainerStatusEndsWithTheRequest(t *testing.T) {
+	be := &statusBackend{states: []backend.DeployState{backend.DeployCompleted}}
+	cr := &ContextRouter{Backend: be, Events: events.New(), Limiter: rate.NewLimiter(rate.Limit(1), 1)}
+	cr.Limiter.Allow()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	tainr := &types.Container{ID: "1234", Running: true}
+	UpdateContainerStatus(ctx, cr, tainr)
+	if tainr.Completed {
+		t.Errorf("expected a request that ended not to poll kubernetes")
+	}
+}
 
 // blockedStatusBackend reads the pod when the test lets it, then reports an
 // error, so a check of the status of a container that ended in the meantime
@@ -64,7 +98,7 @@ func TestUpdateContainerStatusLeavesANewRunAlone(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		UpdateContainerStatus(cr, tainr)
+		UpdateContainerStatus(context.Background(), cr, tainr)
 	}()
 	<-kub.started
 	// a restart starts a new run while the pod of the old one is read
@@ -83,6 +117,50 @@ func TestUpdateContainerStatusLeavesANewRunAlone(t *testing.T) {
 	st := tainr.GetStatus()
 	if st.Completed || !st.Running {
 		t.Errorf("expected the new run to stay running, got %+v", st)
+	}
+}
+
+// A restart during the pod read, followed by the new run ending before the
+// old check returns, must keep the new run's exit code: the old check may
+// clear a stale code on a run still going, not one that has already ended.
+func TestUpdateContainerStatusKeepsANewRunsExitCode(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	kub := &completedStatusBackend{started: make(chan struct{}), read: make(chan struct{})}
+	cr := &ContextRouter{
+		DB: db, Backend: kub, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "restarted-then-ended", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		UpdateContainerStatus(context.Background(), cr, tainr)
+	}()
+	<-kub.started
+	// a restart starts a new run, which ends with code 3 while the old
+	// run's pod is still being read
+	tainr.LockStatus()
+	tainr.Run++
+	tainr.Completed = true
+	tainr.Running = false
+	tainr.ExitCode = 3
+	tainr.UnlockStatus()
+	close(kub.read)
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected the check to come back")
+	}
+	if st := tainr.GetStatus(); st.ExitCode != 3 {
+		t.Errorf("expected the new run's exit code 3 to survive, got %d", st.ExitCode)
 	}
 }
 
@@ -107,7 +185,7 @@ func TestUpdateContainerStatusLeavesAContainerAnotherCheckEnded(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		UpdateContainerStatus(cr, tainr)
+		UpdateContainerStatus(context.Background(), cr, tainr)
 	}()
 	<-kub.started
 	// another check, or a stop, ends the container while the pod is read
@@ -216,7 +294,7 @@ func TestUpdateContainerStatusRevivesAFailedContainer(t *testing.T) {
 		t.Fatalf("unexpected error saving container: %s", err)
 	}
 
-	UpdateContainerStatus(cr, tainr)
+	UpdateContainerStatus(context.Background(), cr, tainr)
 
 	st := tainr.GetStatus()
 	if st.Failed || !st.Running {
@@ -240,7 +318,7 @@ func TestUpdateContainerStatusEndsATerminalFailure(t *testing.T) {
 		t.Fatalf("unexpected error saving container: %s", err)
 	}
 
-	UpdateContainerStatus(cr, tainr)
+	UpdateContainerStatus(context.Background(), cr, tainr)
 
 	st := tainr.GetStatus()
 	if !st.Failed || st.Running {
@@ -265,7 +343,7 @@ func TestUpdateContainerStatusEndsAGonePod(t *testing.T) {
 		t.Fatalf("unexpected error saving container: %s", err)
 	}
 
-	UpdateContainerStatus(cr, tainr)
+	UpdateContainerStatus(context.Background(), cr, tainr)
 
 	st := tainr.GetStatus()
 	if !st.Failed || st.Running {

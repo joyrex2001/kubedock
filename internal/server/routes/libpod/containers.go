@@ -1,6 +1,7 @@
 package libpod
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -143,7 +144,7 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 		case <-ticker.C:
 			tainr, err := cr.DB.GetContainerByNameOrID(id)
 			if err == nil {
-				common.UpdateContainerStatus(cr, tainr)
+				common.UpdateContainerStatus(c.Request.Context(), cr, tainr)
 			}
 			if err != nil {
 				c.Data(http.StatusOK, "application/json", []byte("0"))
@@ -223,7 +224,7 @@ func ContainerInfo(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
-	c.JSON(http.StatusOK, getContainerInfo(cr, tainr, true))
+	c.JSON(http.StatusOK, getContainerInfo(c.Request.Context(), cr, tainr, true))
 }
 
 // ContainerList - returns a list of containers.
@@ -244,7 +245,7 @@ func ContainerList(cr *common.ContextRouter, c *gin.Context) {
 	res := []gin.H{}
 	for _, tainr := range tainrs {
 		if filtr.Match(tainr) {
-			res = append(res, getContainerInfo(cr, tainr, false))
+			res = append(res, getContainerInfo(c.Request.Context(), cr, tainr, false))
 		}
 	}
 	c.JSON(http.StatusOK, res)
@@ -252,7 +253,7 @@ func ContainerList(cr *common.ContextRouter, c *gin.Context) {
 
 // getContainerInfo will return a gin.H containing the details of the
 // given container.
-func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail bool) gin.H {
+func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *types.Container, detail bool) gin.H {
 	errstr := ""
 	netws, err := cr.DB.GetNetworksByIDs(tainr.GetNetworks())
 	if err != nil {
@@ -282,7 +283,13 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 		"Ports": getContainerInfoPorts(cr, tainr),
 		"Names": names,
 	}
-	common.UpdateContainerStatus(cr, tainr)
+	// only the details check with kubernetes, as the docker flavor does
+	// not check for a list either: a list of running containers would
+	// otherwise wait for a turn of the poll cap for each of them, and
+	// report the state of the last check for the rest
+	if detail {
+		common.UpdateContainerStatus(ctx, cr, tainr)
+	}
 	st := tainr.GetStatus()
 	if detail {
 		res["State"] = gin.H{

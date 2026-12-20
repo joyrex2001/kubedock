@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -220,7 +221,7 @@ func ContainerWait(cr *common.ContextRouter, c *gin.Context) {
 			break
 		}
 		tainr = cur
-		common.UpdateContainerStatus(cr, tainr)
+		common.UpdateContainerStatus(c.Request.Context(), cr, tainr)
 		if waitConditionMet(cr, tainr, cond) {
 			break
 		}
@@ -322,7 +323,7 @@ func ContainerInfo(cr *common.ContextRouter, c *gin.Context) {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
-	c.JSON(http.StatusOK, getContainerInfo(cr, tainr, true))
+	c.JSON(http.StatusOK, getContainerInfo(c.Request.Context(), cr, tainr, true))
 }
 
 // ContainerList - returns a list of containers.
@@ -343,7 +344,7 @@ func ContainerList(cr *common.ContextRouter, c *gin.Context) {
 	res := []gin.H{}
 	for _, tainr := range tainrs {
 		if filtr.Match(tainr) {
-			res = append(res, getContainerInfo(cr, tainr, false))
+			res = append(res, getContainerInfo(c.Request.Context(), cr, tainr, false))
 		}
 	}
 	c.JSON(http.StatusOK, res)
@@ -351,7 +352,7 @@ func ContainerList(cr *common.ContextRouter, c *gin.Context) {
 
 // getContainerInfo will return a gin.H containing the details of the
 // given container.
-func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail bool) gin.H {
+func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *types.Container, detail bool) gin.H {
 	errstr := ""
 	netws, err := cr.DB.GetNetworksByIDs(tainr.GetNetworks())
 	if err != nil {
@@ -395,7 +396,7 @@ func getContainerInfo(cr *common.ContextRouter, tainr *types.Container, detail b
 		},
 	}
 	if detail {
-		common.UpdateContainerStatus(cr, tainr)
+		common.UpdateContainerStatus(ctx, cr, tainr)
 	}
 	st := tainr.GetStatus()
 	if detail {

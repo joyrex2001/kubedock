@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"sync"
 	"testing"
 	"time"
@@ -92,8 +93,8 @@ func TestUpdateContainerStatusPublishesDie(t *testing.T) {
 	be := &statusBackend{states: []backend.DeployState{backend.DeployCompleted}}
 	cr := &ContextRouter{Events: rec, Backend: be, Limiter: rate.NewLimiter(rate.Inf, 1)}
 	tainr := &types.Container{ID: "1234", Running: true}
-	UpdateContainerStatus(cr, tainr)
-	UpdateContainerStatus(cr, tainr)
+	UpdateContainerStatus(context.Background(), cr, tainr)
+	UpdateContainerStatus(context.Background(), cr, tainr)
 	if got := rec.actions(); len(got) != 1 || got[0] != events.Die {
 		t.Errorf("expected one die event, got %v", got)
 	}
@@ -145,7 +146,7 @@ func TestWaitExitConcurrentStatusUpdates(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		for i := 0; i < 30; i++ {
-			UpdateContainerStatus(cr, tainr)
+			UpdateContainerStatus(context.Background(), cr, tainr)
 			time.Sleep(time.Millisecond)
 		}
 	}()
