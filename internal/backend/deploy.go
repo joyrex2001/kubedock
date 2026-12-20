@@ -58,7 +58,7 @@ func (in *instance) StartContainer(tainr *types.Container) (DeployState, error) 
 			stop := make(chan struct{}, 1)
 			count := uint64(100)
 			logOpts := LogOptions{TailLines: &count}
-			_ = in.GetLogs(tainr, &logOpts, stop, os.Stderr)
+			_ = in.GetLogs(context.Background(), tainr, &logOpts, stop, os.Stderr)
 			close(stop)
 		}
 		in.deletePod(tainr)

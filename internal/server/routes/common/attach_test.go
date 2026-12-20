@@ -2,6 +2,7 @@ package common
 
 import (
 	"bufio"
+	"context"
 	"fmt"
 	"io"
 	"net"
@@ -11,7 +12,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"golang.org/x/time/rate"
 
 	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/events"
@@ -52,20 +52,20 @@ func (b *attachBackend) AttachContainer(tainr *types.Container, stdin io.Reader,
 	return nil
 }
 
-func (b *attachBackend) GetLogs(tainr *types.Container, opts *backend.LogOptions, stop chan struct{}, w io.Writer) error {
+func (b *attachBackend) GetLogs(ctx context.Context, tainr *types.Container, opts *backend.LogOptions, stop chan struct{}, w io.Writer) error {
 	b.logs <- opts
 	_, _ = w.Write([]byte("from-logs\n"))
 	return nil
 }
 
-func (b *attachBackend) GetLogsRaw(tainr *types.Container, opts *backend.LogOptions, stop chan struct{}, w io.Writer) error {
-	return b.GetLogs(tainr, opts, stop, w)
+func (b *attachBackend) GetLogsRaw(ctx context.Context, tainr *types.Container, opts *backend.LogOptions, stop chan struct{}, w io.Writer) error {
+	return b.GetLogs(ctx, tainr, opts, stop, w)
 }
 
 // attach posts an attach request like the docker client: it sends stdin
 // after the response headers, then closes its side, and returns what it
 // read until the server closed its side.
-func attach(t *testing.T, srv *httptest.Server, id, query, stdin string) string {
+func attach(t *testing.T, srv *httptest.Server, id, query, stdin string, closeStdin bool) string {
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatalf("unexpected error connecting: %s", err)
@@ -84,7 +84,9 @@ func attach(t *testing.T, srv *httptest.Server, id, query, stdin string) string 
 		}
 	}
 	_, _ = conn.Write([]byte(stdin))
-	_ = conn.(*net.TCPConn).CloseWrite()
+	if closeStdin {
+		_ = conn.(*net.TCPConn).CloseWrite()
+	}
 	out, err := io.ReadAll(br)
 	if err != nil {
 		t.Fatalf("unexpected error reading the output: %s", err)
@@ -92,9 +94,10 @@ func attach(t *testing.T, srv *httptest.Server, id, query, stdin string) string 
 	return string(out)
 }
 
-// An attach that starts the container reads its output from the logs, from
-// the start, also with stdin; without a tty, the stdin goes through an
-// attach of stdin only. With a tty, one attach carries both.
+// An attach that starts the container first reads what the container already
+// wrote from its logs, then attaches for the rest, which is the only thing
+// that can tell stdout from stderr. With a tty, one attach carries both and
+// the logs would only read the same bytes twice, so there is no preamble.
 func TestContainerAttachStartsContainer(t *testing.T) {
 	tests := []struct {
 		openStdin bool
@@ -102,9 +105,9 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 		attach    *attachCall
 		logs      bool
 	}{
-		{openStdin: true, tty: false, attach: &attachCall{stdin: "hello"}, logs: true},
+		{openStdin: true, tty: false, attach: &attachCall{stdin: "hello", stdout: true, stderr: true}, logs: true},
 		{openStdin: true, tty: true, attach: &attachCall{stdin: "hello", stdout: true, stderr: true}, logs: false},
-		{openStdin: false, tty: false, attach: nil, logs: true},
+		{openStdin: false, tty: false, attach: &attachCall{stdout: true, stderr: true}, logs: true},
 	}
 	gin.SetMode(gin.TestMode)
 	for i, tst := range tests {
@@ -126,7 +129,7 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 		if tst.openStdin {
 			query += "&stdin=1"
 		}
-		out := attach(t, srv, tainr.ID, query, "hello")
+		out := attach(t, srv, tainr.ID, query, "hello", true)
 
 		select {
 		case call := <-kub.attached:
@@ -144,11 +147,14 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 		case opts := <-kub.logs:
 			if !tst.logs {
 				t.Errorf("failed test %d - unexpected logs request", i)
-			} else if !opts.Follow || opts.TailLines != nil {
-				t.Errorf("failed test %d - expected the logs followed from the start, but got follow=%t tail=%v", i, opts.Follow, opts.TailLines)
+			} else if opts.Follow || opts.TailLines != nil {
+				t.Errorf("failed test %d - expected the logs read once from the start, but got follow=%t tail=%v", i, opts.Follow, opts.TailLines)
 			}
 			if !strings.Contains(out, "from-logs") {
 				t.Errorf("failed test %d - expected the output from the logs, but got %q", i, out)
+			}
+			if !strings.Contains(out, "from-attach") {
+				t.Errorf("failed test %d - expected the output of the attach after the logs, but got %q", i, out)
 			}
 		default:
 			if tst.logs {
@@ -159,34 +165,99 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 	}
 }
 
-// A container that exited after it was started is gone for an attach:
-// kubernetes answers an attach of a terminated container with an error and
-// no output, so what it produced has to come from its logs.
-func TestContainerAttachAfterExit(t *testing.T) {
+// goneBackend refuses the attach of a container that is already gone and is
+// slow with its logs, as a container that exits while it is attached to.
+type goneBackend struct {
+	backend.Backend
+}
+
+func (b *goneBackend) StartContainer(*types.Container) (backend.DeployState, error) {
+	return backend.DeployRunning, nil
+}
+
+func (b *goneBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	return backend.DeployCompleted, 0, nil
+}
+
+func (b *goneBackend) AttachContainer(*types.Container, io.Reader, io.Writer, io.Writer, bool) error {
+	return fmt.Errorf("container is already terminated")
+}
+
+func (b *goneBackend) GetLogs(ctx context.Context, tainr *types.Container, opts *backend.LogOptions, stop chan struct{}, w io.Writer) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-stop:
+	case <-time.After(1 * time.Second): // as slow as a container that keeps running
+	}
+	_, _ = w.Write([]byte("from-logs\n"))
+	return nil
+}
+
+// A container that exits during an attach of its start refuses the attach of
+// the stdin. That is no reason to drop the output it did write: the client is
+// still connected and expects to read it.
+func TestContainerAttachOfExitedContainerStillStreamsLogs(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, closeStdin := range []bool{false, true} {
+		db, err := model.New()
+		if err != nil {
+			t.Fatalf("unexpected error creating database: %s", err)
+		}
+		cr := &ContextRouter{DB: db, Backend: &goneBackend{}, Events: events.New()}
+		router := gin.New()
+		router.POST("/containers/:id/attach", func(c *gin.Context) { ContainerAttach(cr, c) })
+		srv := httptest.NewServer(router)
+
+		tainr := &types.Container{Name: "gone", Image: "alpine:3.20", OpenStdin: true}
+		if err := db.SaveContainer(tainr); err != nil {
+			t.Fatalf("unexpected error saving container: %s", err)
+		}
+		out := attach(t, srv, tainr.ID, "stream=1&stdout=1&stderr=1&stdin=1", "", closeStdin)
+		if !strings.Contains(out, "from-logs") {
+			t.Errorf("expected the output of the exited container of a client whose stdin is closed=%t, but got %q", closeStdin, out)
+		}
+		srv.Close()
+	}
+}
+
+// A client that has nothing to send ends its input right away, before it has
+// read the response, as docker run without -i does. That is not a hangup and
+// it must not cost the output of the container: net/http cancels the context
+// of the request when the input of its connection ends, so the output of an
+// attach may not be read under that context.
+func TestContainerAttachAfterTheClientClosedItsInput(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db, err := model.New()
 	if err != nil {
 		t.Fatalf("unexpected error creating database: %s", err)
 	}
-	kub := &attachBackend{attached: make(chan attachCall, 1), logs: make(chan *backend.LogOptions, 1)}
-	cr := &ContextRouter{DB: db, Backend: kub, Events: events.New(), Limiter: rate.NewLimiter(rate.Inf, 1)}
+	cr := &ContextRouter{DB: db, Backend: &goneBackend{}, Events: events.New()}
 	router := gin.New()
 	router.POST("/containers/:id/attach", func(c *gin.Context) { ContainerAttach(cr, c) })
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 
-	tainr := &types.Container{Name: "exited", Image: "alpine:3.20", Running: true}
+	tainr := &types.Container{Name: "gone", Image: "alpine:3.20", Completed: true}
 	if err := db.SaveContainer(tainr); err != nil {
 		t.Fatalf("unexpected error saving container: %s", err)
 	}
-	out := attach(t, srv, tainr.ID, "stream=1&stdout=1&stderr=1", "")
-	if !strings.Contains(out, "from-logs") {
-		t.Errorf("expected the output of the exited container from its logs, but got %q", out)
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatalf("unexpected error connecting: %s", err)
 	}
-	select {
-	case call := <-kub.attached:
-		t.Errorf("expected no attach of a terminated container, but got %+v", call)
-	default:
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(conn, "POST /containers/%s/attach?stream=1&stdout=1&stderr=1 HTTP/1.1\r\nHost: kubedock\r\nConnection: Upgrade\r\nUpgrade: tcp\r\nContent-Length: 0\r\n\r\n", tainr.ID)
+	if err := conn.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatalf("unexpected error closing the input: %s", err)
+	}
+	out, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("unexpected error reading the output: %s", err)
+	}
+	if !strings.Contains(string(out), "from-logs") {
+		t.Errorf("expected the output of the container after the client closed its input, but got %q", string(out))
 	}
 }
 

@@ -144,6 +144,7 @@ func ExecStart(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 	defer httputil.CloseStreams(in, out)
+	defer in.Close() // net/http forgot this connection when it was hijacked
 	httputil.UpgradeConnection(r, out)
 
 	code, err := cr.Backend.ExecContainer(tainr, exec, in, out)
