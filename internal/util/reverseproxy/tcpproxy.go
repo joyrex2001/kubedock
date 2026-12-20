@@ -73,13 +73,16 @@ func Proxy(req Request) error {
 		}
 		for !done.Load() {
 			conn, err := listener.Accept()
-			klog.V(3).Infof("accepted connection for %s to %s", local, remote)
 			if err != nil {
 				if !done.Load() {
 					klog.Errorf("error accepting connection: %s", err)
+					// a failing accept does not fix itself, and it does not
+					// block either: without a pause this loops at full speed
+					time.Sleep(time.Second / retryRate)
 				}
 				continue
 			}
+			klog.V(3).Infof("accepted connection for %s to %s", local, remote)
 			go handleConnection(conn, local, remote, req.MaxRetry)
 		}
 	}()
