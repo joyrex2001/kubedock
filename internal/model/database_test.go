@@ -12,7 +12,7 @@ func TestDatabase(t *testing.T) {
 	if err != nil {
 		t.Errorf("Unexpected error creating database: %s", err)
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		_db, _ := New()
 		if _db != db && db != nil {
 			t.Errorf("New failed %d - got different instance", i)
@@ -133,7 +133,7 @@ func TestDeadlock(t *testing.T) {
 	if err != nil {
 		t.Errorf("Unexpected error creating database: %s", err)
 	}
-	for i := 0; i < 1000; i++ {
+	for range 1000 {
 		con := &types.Container{}
 		if err := db.SaveContainer(con); err != nil {
 			t.Errorf("Unexpected error when creating a new container: %s", err)
@@ -197,14 +197,14 @@ func TestNetwork(t *testing.T) {
 		t.Errorf("Expected error when loading deleted network net1: %s", err)
 	}
 
-	netws, err := db.GetNetworksByIDs(map[string]interface{}{})
+	netws, err := db.GetNetworksByIDs(map[string]any{})
 	if err != nil {
 		t.Errorf("Unexpected error when loading networks by empty ids mapping")
 	}
 	if len(netws) != 0 {
 		t.Errorf("Expected 0 networks for empty ids mapping")
 	}
-	netws, err = db.GetNetworksByIDs(map[string]interface{}{"2": 1, "3": 1})
+	netws, err = db.GetNetworksByIDs(map[string]any{"2": 1, "3": 1})
 	if err != nil {
 		t.Errorf("Unexpected error when loading networks by ids mapping")
 	}

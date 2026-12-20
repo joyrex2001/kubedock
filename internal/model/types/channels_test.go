@@ -12,7 +12,7 @@ func TestStopChannelsConcurrent(t *testing.T) {
 	const n = 50
 	chans := make([]chan struct{}, n)
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := range n {
 		chans[i] = make(chan struct{}, 1)
 		wg.Add(2)
 		go func(ch chan struct{}) { defer wg.Done(); co.AddStopChannel(ch) }(chans[i])
@@ -34,7 +34,7 @@ func TestAttachChannelsConcurrent(t *testing.T) {
 	const n = 50
 	chans := make([]chan struct{}, n)
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for i := range n {
 		chans[i] = make(chan struct{}, 1)
 		wg.Add(2)
 		go func(ch chan struct{}) { defer wg.Done(); co.AddAttachChannel(ch) }(chans[i])
@@ -57,7 +57,7 @@ func TestHasAttachChannelsConcurrent(t *testing.T) {
 	co := &Container{}
 	const n = 50
 	var wg sync.WaitGroup
-	for i := 0; i < n; i++ {
+	for range n {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()

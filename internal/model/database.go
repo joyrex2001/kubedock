@@ -331,7 +331,7 @@ func (in *Database) GetNetworks() ([]*types.Network, error) {
 
 // GetNetworksByIDs will return all networks that are in the
 // given set of network ids.
-func (in *Database) GetNetworksByIDs(ids map[string]interface{}) ([]*types.Network, error) {
+func (in *Database) GetNetworksByIDs(ids map[string]any) ([]*types.Network, error) {
 	rec := []*types.Network{}
 	txn := in.db.Txn(false)
 	defer txn.Abort()
@@ -493,7 +493,7 @@ func (in *Database) DeleteImage(img *types.Image) error {
 
 // save is a generic save method to store or update a record in the
 // database.
-func (in *Database) save(table string, rec interface{}) error {
+func (in *Database) save(table string, rec any) error {
 	txn := in.db.Txn(true)
 	if err := txn.Insert(table, rec); err != nil {
 		txn.Abort()
@@ -505,7 +505,7 @@ func (in *Database) save(table string, rec interface{}) error {
 
 // delete is a generic delete method to remove a record from the
 // database.
-func (in *Database) delete(table string, rec interface{}) error {
+func (in *Database) delete(table string, rec any) error {
 	txn := in.db.Txn(true)
 	if err := txn.Delete(table, rec); err != nil {
 		txn.Abort()

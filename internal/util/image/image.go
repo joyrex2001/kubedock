@@ -4,10 +4,10 @@ import (
 	"context"
 	"fmt"
 
+	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"go.podman.io/image/v5/image"
 	"go.podman.io/image/v5/transports/alltransports"
 	"go.podman.io/image/v5/types"
-	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
 // InspectConfig will return an Image object with the configuration
