@@ -111,6 +111,7 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 	dissvcs := viper.GetBool("disable-services")
 	maxpacms := viper.GetInt("pre-archive-max-configmaps")
 	waitklt := viper.GetBool("kubernetes.wait-kubelet-ready")
+	satoken := viper.GetBool("kubernetes.service-account-token")
 	revprox := viper.GetBool("reverse-proxy") && !viper.GetBool("port-forward")
 	cphelper := viper.GetBool("enable-copy-helper")
 	nvols := viper.GetString("named-volumes")
@@ -153,10 +154,11 @@ func getBackend(cfg *rest.Config, cli kubernetes.Interface) (backend.Backend, er
 		TimeOut:          timeout,
 		DisableServices:  dissvcs,
 
-		MaxPreArchiveConfigMaps: maxpacms,
-		WaitKubeletReady:        waitklt,
-		ReverseProxy:            revprox,
-		EnableCopyHelper:        cphelper,
+		MaxPreArchiveConfigMaps:  maxpacms,
+		WaitKubeletReady:         waitklt,
+		ReverseProxy:             revprox,
+		EnableCopyHelper:         cphelper,
+		MountServiceAccountToken: satoken,
 
 		NamedVolumes:    nvols,
 		NamedVolumeSize: nvsize,

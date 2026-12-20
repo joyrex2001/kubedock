@@ -21,6 +21,7 @@ The `server` command is the actual kubedock server, and is the command to start 
 |server|--disable-dind|false|DISABLE_DIND|Disable docker-in-docker support|
 |server|--pull-policy|ifnotpresent|PULL_POLICY|Pull policy that should be applied (ifnotpresent,never,always)|
 |server|--service-account|default|SERVICE_ACCOUNT|Service account that should be used for deployed pods|
+|server|--service-account-token|true|SERVICE_ACCOUNT_TOKEN|Mount the service account token in deployed pods|
 |server|--image-pull-secrets||IMAGE_PULL_SECRETS|Comma separated list of image pull secrets that should be used|
 |server|--pod-template||POD_TEMPLATE|Pod file that should be used as the base for creating pods|
 |server|--pod-name-prefix||POD_NAME_PREFIX|The prefix of the name to be used in the created pods|
