@@ -150,8 +150,10 @@ func HeadArchive(cr *ContextRouter, c *gin.Context) {
 
 	stat, _ := json.Marshal(gin.H{"name": path, "linkTarget": path, "mode": mode})
 
-	c.Writer.WriteHeader(http.StatusOK)
+	// the header has to be set before the status is written: a header set
+	// after the response is written is never sent
 	c.Writer.Header().Set("X-Docker-Container-Path-Stat", base64.StdEncoding.EncodeToString(stat))
+	c.Writer.WriteHeader(http.StatusOK)
 }
 
 // GetArchive - get a tar archive of a resource in the filesystem of container id.
