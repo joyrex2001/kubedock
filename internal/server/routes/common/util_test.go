@@ -16,6 +16,45 @@ import (
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
 
+// A container that ran, ended and started again has no finish time until this
+// run ends. Keeping the one of its predecessor made a list say `Up` for as
+// long as the container had been alive across its runs, and gave the inspect
+// of a running container a FinishedAt in the past.
+func TestStartContainerForgetsTheFinishOfTheRunBefore(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	tainr := &types.Container{
+		ID: "rc555", ShortID: "cd555555555a", Name: "again",
+		Created: time.Now().Add(-time.Hour),
+		Running: false, Completed: true, ExitCode: 7,
+		Finished: time.Now().Add(-10 * time.Second),
+	}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+	cr := &ContextRouter{DB: db, Backend: &startBackend{}}
+
+	if err := StartContainer(cr, tainr); err != nil {
+		t.Fatalf("unexpected error starting the container: %s", err)
+	}
+	if !tainr.Finished.IsZero() {
+		t.Errorf("expected a started container to have no finish time, but got %v", tainr.Finished)
+	}
+	if !tainr.Running || tainr.ExitCode != 0 {
+		t.Errorf("expected the container to be seen running, got %+v", tainr)
+	}
+}
+
+type startBackend struct {
+	backend.Backend
+}
+
+func (b *startBackend) StartContainer(*types.Container) (backend.DeployState, error) {
+	return backend.DeployRunning, nil
+}
+
 // A status check that does not fit the cap of polls towards kubernetes waits
 // for its turn. Dropping it leaves the container running until the clients
 // that poll harder leave a turn over, and a client waiting for the exit of the

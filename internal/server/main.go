@@ -158,6 +158,7 @@ func (s *Server) getGinEngine(ctx context.Context) *gin.Engine {
 
 	pollRate := viper.GetFloat64("server.poll-rate")
 	pollBurst := viper.GetInt("server.poll-burst")
+	watch := viper.GetBool("server.status-watch")
 
 	klog.Infof("using namespace: %s", viper.GetString("kubernetes.namespace"))
 
@@ -188,7 +189,6 @@ func (s *Server) getGinEngine(ctx context.Context) *gin.Engine {
 		klog.Errorf("error setting up context: %s", err)
 	}
 
-	watch := viper.GetBool("server.status-watch")
 	if watch {
 		go common.WatchContainerStatus(ctx, cr)
 	} else {
