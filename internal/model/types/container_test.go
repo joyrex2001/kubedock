@@ -870,6 +870,17 @@ func TestGetNamedVolumes(t *testing.T) {
 			named: map[string]Mount{},
 			vol:   false,
 		},
+		{
+			// a volume without a source is an anonymous volume: it passes
+			// through to be decided on, it is not dropped as a bind
+			in: &Container{Mounts: []Mount{
+				{Type: "volume", Target: "/anon"},
+				{Type: "bind", Target: "/sourceless"},
+			}},
+			all:   map[string]string{},
+			named: map[string]Mount{"/anon": {Type: "volume", Target: "/anon"}},
+			vol:   false,
+		},
 	}
 	for i, tst := range tests {
 		res := tst.in.GetNamedVolumes()
@@ -1058,5 +1069,20 @@ func TestGetActiveDeadlineSeconds(t *testing.T) {
 		if !reflect.DeepEqual(tst.deadline, res) {
 			t.Errorf("failed test %d - expected %s, but got %s", i, ptrToString(tst.deadline), ptrToString(res))
 		}
+	}
+}
+
+func TestGetVolumesSkipsIncompleteBinds(t *testing.T) {
+	co := &Container{
+		Binds: []string{"/a:/b", "/solo", ":/c", "/d:", "/e:/f:ro"},
+		Mounts: []Mount{
+			{Type: "bind", Source: "/g", Target: "/h"},
+			{Type: "bind", Source: "/nowhere"},
+			{Type: "bind", Target: "/targetless"},
+		},
+	}
+	want := map[string]string{"/b": "/a", "/f": "/e", "/h": "/g"}
+	if got := co.GetVolumes(); !reflect.DeepEqual(got, want) {
+		t.Errorf("expected %v, but got %v", want, got)
 	}
 }

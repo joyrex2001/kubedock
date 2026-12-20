@@ -554,7 +554,7 @@ func (co *Container) getAllMounts() []Mount {
 	for _, bind := range co.Binds {
 		f := strings.Split(bind, ":")
 		if len(f) < 2 || f[0] == "" || f[1] == "" {
-			klog.Warningf("ignoring bind %s: it has no local source and target", bind)
+			klog.Warningf("ignoring bind %s: it has no local source or target", bind)
 			continue
 		}
 		typ := "bind"
@@ -568,7 +568,18 @@ func (co *Container) getAllMounts() []Mount {
 			ReadOnly: bindReadOnly(f),
 		})
 	}
-	return append(mounts, co.Mounts...)
+	// the same as a bind without a source or a target: there is nothing to
+	// mount, and an empty target would end up as a volume mount without a
+	// path. A volume without a source is an anonymous volume, which the
+	// caller decides on, so it passes through
+	for _, mount := range co.Mounts {
+		if mount.Target == "" || (mount.Source == "" && mount.Type != "volume") {
+			klog.Warningf("ignoring mount %q on %q: it has no source or target", mount.Source, mount.Target)
+			continue
+		}
+		mounts = append(mounts, mount)
+	}
+	return mounts
 }
 
 // GetVolumeFolders will return a map of volumes that are pointing to a
