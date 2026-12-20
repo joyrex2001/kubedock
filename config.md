@@ -50,6 +50,7 @@ The `server` command is the actual kubedock server, and is the command to start 
 |server|--poll-rate|0|POLL_RATE|Maximum polling requests per second towards the backend (0 uses default of 1)|
 |server|--poll-burst|0|POLL_BURST|Maximum burst of poll requests towards the backend (0 uses default of 3)|
 |server|--docker-api-version|1.44|SERVER_DOCKER_API_VERSION|Docker API version reported to clients, from 1.25 up to the default, the highest version kubedock implements|
+|server|--status-watch|true|STATUS_WATCH|Follow the pods of the containers instead of polling for their status (needs list and watch on pods)|
 |server|--wait-kubelet-ready|false|WAIT_KUBELET_READY|Wait until the kubelet of the node a container runs on serves logs before using the container|
 |dind|--unix-socket|/var/run/docker.sock||Unix socket to listen to|
 |dind|--kubedock-url|||Kubedock url to proxy requests to|

@@ -47,13 +47,18 @@ type Container struct {
 	// read with GetStatus; see LockStatus. Run counts the starts of the
 	// container: a status check that read the pod of a previous run drops
 	// its result when the run has moved on.
-	Running    bool
-	Completed  bool
-	Failed     bool
-	Stopped    bool
-	Killed     bool
-	ExitCode   int
-	Run        int
+	Running   bool
+	Completed bool
+	Failed    bool
+	Stopped   bool
+	Killed    bool
+	ExitCode  int
+	Run       int
+	// PodUID identifies the pod of the current run, so a change of a pod
+	// that a restart already replaced is told apart from a change of the
+	// pod that runs now. It is written with the status lock held, as the
+	// other status fields are.
+	PodUID     string
 	AutoRemove bool
 	Tty        bool
 	OpenStdin  bool
@@ -706,6 +711,7 @@ type ContainerStatus struct {
 	Killed    bool
 	ExitCode  int
 	Run       int
+	PodUID    string
 	Finished  time.Time
 }
 
@@ -723,6 +729,7 @@ func (co *Container) GetStatus() ContainerStatus {
 		Killed:    co.Killed,
 		ExitCode:  co.ExitCode,
 		Run:       co.Run,
+		PodUID:    co.PodUID,
 		Finished:  co.Finished,
 	}
 }
@@ -750,6 +757,13 @@ func (co *Container) SetExitCode(code int) {
 	co.statusMu.Lock()
 	defer co.statusMu.Unlock()
 	co.ExitCode = code
+}
+
+// SetPodUID records the pod that runs the current run of the container.
+func (co *Container) SetPodUID(uid string) {
+	co.statusMu.Lock()
+	defer co.statusMu.Unlock()
+	co.PodUID = uid
 }
 
 // MarkDied returns true the first time it is called after the container was

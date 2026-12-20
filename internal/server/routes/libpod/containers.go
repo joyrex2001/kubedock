@@ -284,11 +284,12 @@ func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *type
 		"Ports": getContainerInfoPorts(cr, tainr),
 		"Names": names,
 	}
-	// only the details check with kubernetes, as the docker flavor does
-	// not check for a list either: a list of running containers would
-	// otherwise wait for a turn of the poll cap for each of them, and
-	// report the state of the last check for the rest
-	if detail {
+	// without the watch, the state of a container only follows its pod
+	// when a request asks for it, so a list asks for each of them, as it
+	// did before the watch; with the watch on, the state is already kept
+	// in step and asking again would wait for a turn of the poll cap for
+	// each of them
+	if detail || !cr.Watching() {
 		common.UpdateContainerStatus(ctx, cr, tainr)
 	}
 	st := tainr.GetStatus()

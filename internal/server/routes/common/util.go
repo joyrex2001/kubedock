@@ -17,13 +17,18 @@ func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 	// a new run begins here, so a status check that read the pod of the
 	// previous run drops what it read instead of applying it to this one,
 	// and the flags that ended the previous run do not carry over: a
-	// Completed from it would keep every check from looking at this run
+	// Completed from it would keep every check from looking at this run.
+	// The pod of this run is not known yet either: a change of the pod
+	// that a restart replaced must not be applied to it, so the uid of
+	// the old pod is dropped and the watch only applies changes once
+	// the new pod is recorded
 	tainr.LockStatus()
 	tainr.Run++
 	tainr.Completed = false
 	tainr.Stopped = false
 	tainr.Killed = false
 	tainr.Failed = false
+	tainr.PodUID = ""
 	tainr.UnlockStatus()
 	tainr.SetExitCode(0)
 	tainr.ResetDied()

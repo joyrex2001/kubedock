@@ -396,7 +396,9 @@ func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *type
 			"Mounts": mounts,
 		},
 	}
-	if detail {
+	// without the watch, nothing else keeps the status of a container
+	// current, so a list polls it like the libpod one does
+	if detail || !cr.Watching() {
 		common.UpdateContainerStatus(ctx, cr, tainr)
 	}
 	st := tainr.GetStatus()

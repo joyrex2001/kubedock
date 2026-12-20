@@ -22,6 +22,7 @@ type Backend interface {
 	StartContainer(*types.Container) (DeployState, error)
 	AttachContainer(*types.Container, io.Reader, io.Writer, io.Writer, bool) error
 	GetContainerStatus(*types.Container) (DeployState, int, error)
+	WatchContainers(<-chan struct{}, func(string, DeployState, int, string)) error
 	CreatePortForwards(*types.Container)
 	CreateReverseProxies(*types.Container)
 	GetPodIP(*types.Container) (string, error)
