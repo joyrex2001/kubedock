@@ -50,7 +50,9 @@ func Main() {
 	// check if this instance requires locking of the namespace, if not
 	// just start the show...
 	if !viper.GetBool("lock.enabled") {
-		run(ctx, kub)
+		if err := run(ctx, kub); err != nil {
+			klog.Fatalf("error running server: %s", err)
+		}
 		select {}
 	}
 
@@ -76,7 +78,9 @@ func Main() {
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: func(ctx context.Context) {
 				ready <- struct{}{}
-				run(ctx, kub)
+				if err := run(ctx, kub); err != nil {
+					klog.Fatalf("error running server: %s", err)
+				}
 			},
 			OnStoppedLeading: func() {
 				if ctx.Err() != nil {
@@ -175,8 +179,10 @@ func getKubedockURL() (string, error) {
 	return fmt.Sprintf("%s://%s:%s", proto, ip, port), nil
 }
 
-// run will start all components, based the settings initiated by cmd.
-func run(ctx context.Context, kub backend.Backend) {
+// run will start all components, based the settings initiated by cmd. It
+// returns when the api server stopped serving, which is fatal: a kubedock
+// that does not serve has nothing left to do.
+func run(ctx context.Context, kub backend.Backend) error {
 	reapmax := viper.GetDuration("reaper.reapmax")
 	rpr, err := reaper.New(reaper.Config{
 		KeepMax: reapmax,
@@ -201,9 +207,7 @@ func run(ctx context.Context, kub backend.Backend) {
 	}
 
 	svr := server.New(kub)
-	if err := svr.Run(ctx); err != nil {
-		klog.Errorf("error instantiating server: %s", err)
-	}
+	return svr.Run(ctx)
 }
 
 // lockTimeoutHandler will wait until the return channel recieved a message,
