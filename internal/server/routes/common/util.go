@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"time"
 
 	kerrors "k8s.io/apimachinery/pkg/api/errors"
@@ -70,8 +71,12 @@ func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 }
 
 // UpdateContainerStatus will check if the started container is finished and will
-// update the container database record accordingly.
-func UpdateContainerStatus(cr *ContextRouter, tainr *types.Container) {
+// update the container database record accordingly. Polling towards kubernetes
+// is capped for the whole server: a check that does not fit the cap waits for
+// its turn instead of being dropped, because a dropped check leaves the
+// container running until the clients that poll harder leave a turn over,
+// which a wait for its exit can wait for longer than its client waits.
+func UpdateContainerStatus(ctx context.Context, cr *ContextRouter, tainr *types.Container) {
 	st := tainr.GetStatus()
 	// a container that failed to start may still have a pod running, so
 	// it is checked as well: a check that sees the pod running picks it
@@ -81,7 +86,7 @@ func UpdateContainerStatus(cr *ContextRouter, tainr *types.Container) {
 		return
 	}
 	run := st.Run
-	if !cr.Limiter.Allow() {
+	if err := cr.Limiter.Wait(ctx); err != nil {
 		klog.V(2).Infof("rate-limited status request for container: %s", tainr.ID)
 		return
 	}
@@ -102,6 +107,8 @@ func UpdateContainerStatus(cr *ContextRouter, tainr *types.Container) {
 	// kill that landed while the pod was read ends the container too, so
 	// the check must not then mark it running again
 	if tainr.Completed || tainr.Stopped || tainr.Killed || (!tainr.Running && !tainr.Failed) || tainr.Run != run {
+		// the read returned the code with the state and stored nothing,
+		// so the new run keeps whatever its own checks set
 		tainr.UnlockStatus()
 		return
 	}

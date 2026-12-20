@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/time/rate"
 
 	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/events"
@@ -155,6 +156,37 @@ func TestContainerAttachStartsContainer(t *testing.T) {
 			}
 		}
 		srv.Close()
+	}
+}
+
+// A container that exited after it was started is gone for an attach:
+// kubernetes answers an attach of a terminated container with an error and
+// no output, so what it produced has to come from its logs.
+func TestContainerAttachAfterExit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	kub := &attachBackend{attached: make(chan attachCall, 1), logs: make(chan *backend.LogOptions, 1)}
+	cr := &ContextRouter{DB: db, Backend: kub, Events: events.New(), Limiter: rate.NewLimiter(rate.Inf, 1)}
+	router := gin.New()
+	router.POST("/containers/:id/attach", func(c *gin.Context) { ContainerAttach(cr, c) })
+	srv := httptest.NewServer(router)
+	defer srv.Close()
+
+	tainr := &types.Container{Name: "exited", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+	out := attach(t, srv, tainr.ID, "stream=1&stdout=1&stderr=1", "")
+	if !strings.Contains(out, "from-logs") {
+		t.Errorf("expected the output of the exited container from its logs, but got %q", out)
+	}
+	select {
+	case call := <-kub.attached:
+		t.Errorf("expected no attach of a terminated container, but got %+v", call)
+	default:
 	}
 }
 

@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"reflect"
@@ -406,7 +407,7 @@ func TestGetContainerInfoStdin(t *testing.T) {
 	}
 	for i, tst := range tests {
 		tainr := &types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit", OpenStdin: tst.openStdin, StdinOnce: tst.stdinOnce}
-		res := getContainerInfo(&common.ContextRouter{DB: db}, tainr, true)
+		res := getContainerInfo(context.Background(), &common.ContextRouter{DB: db}, tainr, true)
 		cfg, ok := res["Config"].(gin.H)
 		if !ok {
 			t.Fatalf("failed test %d - no Config in %v", i, res)
@@ -449,7 +450,7 @@ func TestGetContainerInfoWorkingDir(t *testing.T) {
 	}
 	for i, wd := range []string{"", "/app"} {
 		tainr := &types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit", WorkingDir: wd}
-		res := getContainerInfo(&common.ContextRouter{DB: db}, tainr, true)
+		res := getContainerInfo(context.Background(), &common.ContextRouter{DB: db}, tainr, true)
 		cfg, ok := res["Config"].(gin.H)
 		if !ok {
 			t.Fatalf("failed test %d - no Config in %v", i, res)
