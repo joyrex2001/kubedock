@@ -16,7 +16,6 @@ import (
 	"github.com/joyrex2001/kubedock/internal/config"
 )
 
-var cfgFile string
 var labels []string
 var annotations []string
 
