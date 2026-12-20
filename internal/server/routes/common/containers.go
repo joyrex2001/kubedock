@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -275,6 +276,9 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 	stop := make(chan struct{}, 1)
 	tainr.AddAttachChannel(stop)
 	defer tainr.RemoveAttachChannel(stop)
+	// net/http forgot this connection when it was hijacked: this request is the
+	// only thing that can release it, and closing it also ends the stdin copy
+	defer in.Close()
 
 	defer PublishContainerEvent(cr, tainr, events.Detach)
 	// unless a detach, stop or remove ended the stream, it ended because the
@@ -286,42 +290,48 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 		}
 	}()
 
-	// A kubernetes attach only streams output written after it connects, so
-	// output of a container started by this request is read from its logs.
-	// Without a tty, its stdin goes through an attach of stdin only; with a
-	// tty, input and output stay on one attach.
-	// A container that was already running when this request came in can
-	// have exited before the attach: kubernetes does not attach to a
-	// container that has terminated, it answers with an error and no
-	// output, so what the container produced is read from its logs instead.
-	// A container started by this request is not read: it did not exist
-	// a moment ago.
+	// The output of an attach does not live and die with its request: net/http
+	// cancels the context of a request as soon as the input of its connection
+	// ends, and a client that has nothing to send ends its input right away, so
+	// inheriting that context would drop the output of every docker run without
+	// -i. What ends these reads is a detach, a stop, a broken connection, or the
+	// end of this handler.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	// A container that was already running when this request came in can have
+	// exited before the attach: kubernetes does not attach to a container that
+	// has terminated, it answers with an error and no output, so what the
+	// container produced is read from its logs instead. A container started by
+	// this request is not read: it did not exist a moment ago.
 	if !started {
-		UpdateContainerStatus(c.Request.Context(), cr, tainr)
+		// the request context above would already be cancelled by the
+		// time this runs, and the check would be skipped with it
+		UpdateContainerStatus(ctx, cr, tainr)
 	}
-	st := tainr.GetStatus()
-	// a Failed that still runs was set by a check that could not read the
-	// pod, not by the run, so the container is still live and the attach
-	// must go to it, not to its logs
-	if st.Completed || st.Stopped || (st.Failed && !st.Running) || st.Killed || (started && (!stdin || !tty)) {
-		if started && stdin && st.Running {
-			go func() {
-				if err := cr.Backend.AttachContainer(tainr, in, nil, nil, false); err != nil {
-					klog.Errorf("attach error: %v", err)
-				}
-			}()
-		}
+	// A container that has ended cannot be attached to: kubernetes refuses an
+	// attach of a container that has terminated, answering with an error and no
+	// output, so what it did produce is read from its logs. A Failed that
+	// still runs was set by a check that could not read the pod, not by the
+	// run, so the container is still live and the attach goes to it.
+	if st := tainr.GetStatus(); st.Completed || st.Stopped || (st.Failed && !st.Running) || st.Killed {
+		// nothing here reads the input of the connection, so it can as well
+		// watch the client leave; where the input goes to the container, as in
+		// the attach below, reading it would steal that input
+		watchHangup(in, cancel)
 		logOpts := backend.LogOptions{Follow: true}
 		if !started {
+			// of a container this request did not start, only the tail is of
+			// interest; a container it did start is new and cannot have much
 			count := uint64(100)
 			logOpts.TailLines = &count
 		}
 		if tty {
-			if err := cr.Backend.GetLogsRaw(tainr, &logOpts, stop, out); err != nil {
+			if err := cr.Backend.GetLogsRaw(ctx, tainr, &logOpts, stop, out); err != nil {
 				klog.V(3).Infof("error retrieving logs: %s", err)
 			}
 		} else {
-			if err := cr.Backend.GetLogs(tainr, &logOpts, stop, out); err != nil {
+			if err := cr.Backend.GetLogs(ctx, tainr, &logOpts, stop, out); err != nil {
 				klog.V(3).Infof("error retrieving logs: %s", err)
 			}
 		}
@@ -331,6 +341,26 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 		default:
 		}
 		return
+	}
+
+	// A kubernetes attach only streams the output that is written after it
+	// connects, so the output of a container that this request started is read
+	// from its logs first, as a preamble. The logs of a container are one
+	// stream, so those frames cannot tell stdout from stderr: the attach below
+	// carries the two apart, which is why the logs are only the preamble and
+	// not the stream. What a container writes between the preamble and the
+	// attach is the price of the two, and is a window of one request.
+	if started && (!stdin || !tty) {
+		logOpts := backend.LogOptions{}
+		var err error
+		if tty {
+			err = cr.Backend.GetLogsRaw(ctx, tainr, &logOpts, stop, out)
+		} else {
+			err = cr.Backend.GetLogs(ctx, tainr, &logOpts, stop, out)
+		}
+		if err != nil {
+			klog.V(3).Infof("error retrieving the output before the attach: %s", err)
+		}
 	}
 
 	attachDone := make(chan struct{}, 1)
@@ -365,7 +395,10 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 			tty,
 		)
 		if err != nil {
-			klog.Errorf("attach error: %v", err)
+			// a container that ended before this attach connected refuses it,
+			// which is ordinary here: its output was already read as the
+			// preamble, so this is not worth an error of its own
+			klog.V(3).Infof("attach error: %v", err)
 		}
 	}()
 

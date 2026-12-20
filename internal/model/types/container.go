@@ -585,6 +585,26 @@ func (co *Container) AddStopChannel(stop chan struct{}) {
 	co.StopChannels = append(co.StopChannels, stop)
 }
 
+// RemoveStopChannel ends the stop channel of a request that has ended, and
+// leaves the others alone. A channel that is no longer there has already
+// been signalled and closed by SignalStop, stop, kill or remove.
+func (co *Container) RemoveStopChannel(stop chan struct{}) {
+	co.chMu.Lock()
+	found := false
+	for i, ch := range co.StopChannels {
+		if ch == stop {
+			co.StopChannels = append(co.StopChannels[:i], co.StopChannels[i+1:]...)
+			found = true
+			break
+		}
+	}
+	co.chMu.Unlock()
+	// closed outside of the lock, as a reader that wakes up may take it
+	if found {
+		close(stop)
+	}
+}
+
 // SignalStop will signal all stop channels. Each channel is signalled by
 // one call only, also when several requests stop the container at once.
 func (co *Container) SignalStop() {
