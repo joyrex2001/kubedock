@@ -199,9 +199,6 @@ func getContainerCreateRequest(c *gin.Context, cr *common.ContextRouter) (*Conta
 var (
 	// waitInterval is the interval at which ContainerWait polls the container state.
 	waitInterval = time.Second
-	// autoRemoveAttachGrace is how long an exited container with AutoRemove
-	// set is kept while a client is still attached and reading its output.
-	autoRemoveAttachGrace = 10 * time.Second
 )
 
 // ContainerWait - Block until a container stops, then returns the exit code.
@@ -274,9 +271,9 @@ func waitConditionMet(cr *common.ContextRouter, tainr *types.Container, cond str
 	case "next-exit":
 		return exited
 	}
-	attached := tainr.HasAttachChannels() && time.Since(finished) < autoRemoveAttachGrace
+	attached := tainr.HasAttachChannels() && time.Since(finished) < common.AutoRemoveAttachGrace
 	if exited && tainr.AutoRemove && !attached {
-		if err := removeContainer(cr, tainr); err != nil {
+		if err := common.RemoveContainer(cr, tainr); err != nil {
 			klog.Warningf("error auto-removing container %s: %s", tainr.ShortID, err)
 		}
 	}
@@ -294,38 +291,12 @@ func ContainerDelete(cr *common.ContextRouter, c *gin.Context) {
 		return
 	}
 
-	if err := removeContainer(cr, tainr); err != nil {
+	if err := common.RemoveContainer(cr, tainr); err != nil {
 		httputil.Error(c, http.StatusNotFound, err)
 		return
 	}
 
 	c.Writer.WriteHeader(http.StatusNoContent)
-}
-
-// removeContainer will delete the container from kubernetes and the database.
-func removeContainer(cr *common.ContextRouter, tainr *types.Container) error {
-	tainr.Lock()
-	defer tainr.Unlock()
-	if tainr.Removed {
-		return fmt.Errorf("container %s not found", tainr.ID)
-	}
-
-	tainr.SignalDetach()
-	tainr.SignalStop()
-
-	// also for a container that was stopped or killed: the request that ended
-	// it deletes its kubernetes objects, but when that failed it only warned,
-	// and a remove is the last chance to take them with the container
-	if err := cr.Backend.DeleteContainer(tainr); err != nil {
-		klog.Warningf("error while deleting k8s container: %s", err)
-	}
-	common.PublishDie(cr, tainr)
-
-	if err := cr.DB.DeleteContainer(tainr); err != nil {
-		return err
-	}
-	tainr.Removed = true
-	return nil
 }
 
 // ContainerInfo - return low-level information about a container.
