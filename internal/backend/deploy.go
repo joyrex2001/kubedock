@@ -95,10 +95,16 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 	container := in.containerTemplate
 	container.Image = tainr.Image
 	container.Name = "main"
-	container.Command = tainr.Entrypoint
-	container.Args = tainr.Cmd
+	// Kubernetes expands $(VAR) references in command, args and env values,
+	// and turns $$ into $; docker passes them to the container as given.
+	// Escape every $ so the container gets exactly what the client sent.
+	container.Command = escapeDollars(tainr.Entrypoint)
+	container.Args = escapeDollars(tainr.Cmd)
 	container.WorkingDir = tainr.WorkingDir
 	container.Env = tainr.GetEnvVar()
+	for i := range container.Env {
+		container.Env[i].Value = escapeDollar(container.Env[i].Value)
+	}
 	container.Ports = in.getContainerPorts(tainr)
 	container.ImagePullPolicy = pulpol
 	container.TTY = tainr.Tty

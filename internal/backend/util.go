@@ -5,6 +5,7 @@ import (
 	"net"
 	"os"
 	"regexp"
+	"strings"
 
 	"github.com/joyrex2001/kubedock/internal/model/types"
 )
@@ -39,6 +40,27 @@ func replaceValueWithPatterns(v, def string, pt ...string) string {
 		v = def
 	}
 	return v
+}
+
+// escapeDollar escapes s for a pod spec's command, args or env values:
+// Kubernetes turns each $$ back into a single $, and no longer expands
+// $(VAR) references.
+func escapeDollar(s string) string {
+	return strings.ReplaceAll(s, "$", "$$")
+}
+
+// escapeDollars returns a copy of v with escapeDollar applied to each
+// element. A nil slice stays nil, so the image's own entrypoint or cmd is
+// still used.
+func escapeDollars(v []string) []string {
+	if v == nil {
+		return nil
+	}
+	out := make([]string, len(v))
+	for i, s := range v {
+		out[i] = escapeDollar(s)
+	}
+	return out
 }
 
 // readFile will read given file and return the contents as []byte. If
