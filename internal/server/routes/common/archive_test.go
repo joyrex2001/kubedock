@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -56,6 +57,10 @@ func (b *archiveBackend) FileExistsInContainer(*types.Container, string) (bool, 
 	return true, nil
 }
 
+func (b *archiveBackend) GetFileModeInContainer(*types.Container, string) (fs.FileMode, error) {
+	return 0o644, nil
+}
+
 func (b *archiveBackend) CopyFromContainer(_ *types.Container, _ string, writer io.Writer) error {
 	if _, err := writer.Write(b.out); err != nil {
 		return err
@@ -85,6 +90,7 @@ func archiveRouter(t *testing.T, be backend.Backend) (*gin.Engine, *types.Contai
 	router := gin.New()
 	router.PUT("/containers/:id/archive", func(c *gin.Context) { PutArchive(cr, c) })
 	router.GET("/containers/:id/archive", func(c *gin.Context) { GetArchive(cr, c) })
+	router.HEAD("/containers/:id/archive", func(c *gin.Context) { HeadArchive(cr, c) })
 	tainr := &types.Container{Name: "archive", Running: true}
 	if err := db.SaveContainer(tainr); err != nil {
 		t.Fatalf("unexpected error saving container: %s", err)
@@ -249,5 +255,45 @@ func TestGetArchive(t *testing.T) {
 	}
 	if len(left) != 0 {
 		t.Errorf("the temporary archive was left behind: %v", left)
+	}
+}
+
+// TestHeadArchiveStatHeader checks that a request for the stat of a path in a
+// container answers with that stat in the X-Docker-Container-Path-Stat
+// header, over a real connection. This proves the header is on the wire, not
+// the ordering of setting it: gin records the status in WriteHeader and
+// only flushes the headers at the end of ServeHTTP, so the header reaches
+// the client whether it is set before or after WriteHeader.
+func TestHeadArchiveStatHeader(t *testing.T) {
+	router, tainr := archiveRouter(t, &archiveBackend{})
+	srv := httptest.NewServer(router)
+	defer srv.Close()
+
+	res, err := http.Head(srv.URL + "/containers/" + tainr.ID + "/archive?path=/tmp/file")
+	if err != nil {
+		t.Fatalf("unexpected error requesting the stat: %s", err)
+	}
+	defer res.Body.Close()
+
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("status %d instead of %d", res.StatusCode, http.StatusOK)
+	}
+	hdr := res.Header.Get("X-Docker-Container-Path-Stat")
+	if hdr == "" {
+		t.Fatal("no X-Docker-Container-Path-Stat header on the wire")
+	}
+	dat, err := base64.StdEncoding.DecodeString(hdr)
+	if err != nil {
+		t.Fatalf("X-Docker-Container-Path-Stat is not base64: %s", err)
+	}
+	stat := map[string]interface{}{}
+	if err := json.Unmarshal(dat, &stat); err != nil {
+		t.Fatalf("X-Docker-Container-Path-Stat is not json: %s", err)
+	}
+	if stat["name"] != "/tmp/file" {
+		t.Errorf("stat names %v instead of /tmp/file", stat["name"])
+	}
+	if mode, ok := stat["mode"].(float64); !ok || mode != 0o644 {
+		t.Errorf("stat has mode %v instead of 420", stat["mode"])
 	}
 }
