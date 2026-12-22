@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"path"
 
 	"github.com/gin-gonic/gin"
 	"k8s.io/klog"
@@ -30,6 +31,13 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
+	// docker refuses a relative working directory as well, though only
+	// when the exec starts
+	if in.WorkingDir != "" && !path.IsAbs(in.WorkingDir) {
+		httputil.Error(c, http.StatusBadRequest, fmt.Errorf("the working directory %q is invalid, it needs to be an absolute path", in.WorkingDir))
+		return
+	}
+
 	if !in.Stdout && !in.Stderr {
 		in.Stdout = true
 	}
@@ -49,9 +57,23 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
+	if in.User != "" {
+		running, err := cr.Backend.GetContainerUser(tainr)
+		if err != nil {
+			httputil.Error(c, http.StatusInternalServerError, err)
+			return
+		}
+		if err := checkExecUser(in.User, running, tainr.Labels[types.LabelRunasUser]); err != nil {
+			httputil.Error(c, http.StatusBadRequest, err)
+			return
+		}
+	}
+
 	exec := &types.Exec{
 		ContainerID: id,
 		Cmd:         in.Cmd,
+		WorkingDir:  in.WorkingDir,
+		User:        in.User,
 		TTY:         in.Tty,
 		Stderr:      in.Stderr,
 		Stdout:      in.Stdout,
@@ -91,6 +113,7 @@ func ExecInfo(cr *ContextRouter, c *gin.Context) {
 			"tty":        exec.TTY,
 			"arguments":  exec.Cmd,
 			"entrypoint": "",
+			"user":       exec.User,
 		},
 	})
 }

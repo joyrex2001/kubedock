@@ -26,7 +26,7 @@ func (in *instance) ExecContainer(tainr *types.Container, ex *types.Exec, stdin 
 		RestConfig: in.cfg,
 		Pod:        *pod,
 		Container:  "main",
-		Cmd:        ex.Cmd,
+		Cmd:        execCommand(ex),
 		TTY:        ex.TTY,
 	}
 

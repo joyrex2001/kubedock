@@ -15,4 +15,11 @@ type Exec struct {
 	Stderr      bool
 	ExitCode    int
 	Created     time.Time
+
+	// WorkingDir is the directory Cmd runs in; empty is the working
+	// directory of the container
+	WorkingDir string
+	// User is the user the exec was asked to run as; kubernetes runs an exec
+	// as the user of the container, so it is only accepted as that user
+	User string
 }
