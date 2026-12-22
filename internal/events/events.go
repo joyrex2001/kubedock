@@ -89,6 +89,9 @@ func (m *Message) Match(typ string, key string, val string) (bool, error) {
 	if typ == Type {
 		return m.Type == key, nil
 	}
+	if typ == Event {
+		return m.Action == key, nil
+	}
 	if typ == Label {
 		v, ok := m.Attributes[key]
 		if val == "" {

@@ -82,15 +82,36 @@ func unmarshal(dat string, rq *Request) error {
 // Match will call the matcher function and test if the object matches the
 // given key values.
 func (in *Filter) Match(matcher Matcher) bool {
-	for typ, filtrs := range in.filters {
+	return in.MatchOr(matcher, "")
+}
+
+// MatchOr is Match, except that the filters of typ are combined with or
+// instead of and: at least one of them must match. Docker filters a
+// repeated key as an alternative, not as a conjunction, for the actions of
+// an event, so {"event":{"die":true,"start":true}} matches both actions.
+// An empty typ matches like Match.
+func (in *Filter) MatchOr(matcher Matcher, typ string) bool {
+	var or []keyval
+	for t, filtrs := range in.filters {
+		if t == typ {
+			or = filtrs
+			continue
+		}
 		for _, f := range filtrs {
-			if isMatch, err := matcher.Match(typ, f.K, f.V); err != nil {
+			if isMatch, err := matcher.Match(t, f.K, f.V); err != nil {
 				continue // follows the moby pattern, ignore erroneous filters altogether
 			} else if isMatch != f.P { // didn't match specified filter, reject
 				return false
 			}
 		}
 	}
-	// all filters had a match
-	return true
+	if len(or) == 0 {
+		return true
+	}
+	for _, f := range or {
+		if isMatch, err := matcher.Match(typ, f.K, f.V); err == nil && isMatch == f.P {
+			return true
+		}
+	}
+	return false
 }
