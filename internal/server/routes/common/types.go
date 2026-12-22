@@ -9,6 +9,10 @@ type ContainerExecRequest struct {
 	Stderr bool     `json:"AttachStderr"`
 	Tty    bool     `json:"Tty"`
 	Env    []string `json:"Env"`
+	// WorkingDir is the directory the command runs in (API 1.35)
+	WorkingDir string `json:"WorkingDir"`
+	// User is the user the command runs as
+	User string `json:"User"`
 }
 
 // ExecStartRequest represents the json structure that is
