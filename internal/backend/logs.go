@@ -26,27 +26,29 @@ type LogOptions struct {
 }
 
 // GetLogs will write the logs for given container to given writer using stdout/stderr multiplexing.
-func (in *instance) GetLogs(tainr *types.Container, opts *LogOptions, stop chan struct{}, w io.Writer) error {
+// The stream ends when the given context is canceled, also in the middle of a
+// blocking read, so a request whose client went away can let go of it.
+func (in *instance) GetLogs(ctx context.Context, tainr *types.Container, opts *LogOptions, stop chan struct{}, w io.Writer) error {
 	out := ioproxy.New(w, ioproxy.Stdout, &sync.Mutex{})
 	defer out.Flush()
-	return in.getLogs(tainr, opts, stop, out)
+	return in.getLogs(ctx, tainr, opts, stop, out)
 }
 
 // GetLogsRaw will write the unprocessed logs for given container to given writer.
-func (in *instance) GetLogsRaw(tainr *types.Container, opts *LogOptions, stop chan struct{}, w io.Writer) error {
-	return in.getLogs(tainr, opts, stop, w)
+func (in *instance) GetLogsRaw(ctx context.Context, tainr *types.Container, opts *LogOptions, stop chan struct{}, w io.Writer) error {
+	return in.getLogs(ctx, tainr, opts, stop, w)
 }
 
-func (in *instance) getLogs(tainr *types.Container, opts *LogOptions, stop chan struct{}, out io.Writer) error {
+func (in *instance) getLogs(ctx context.Context, tainr *types.Container, opts *LogOptions, stop chan struct{}, out io.Writer) error {
 	options := newPodLogOptions(opts)
 
-	_, err := in.cli.CoreV1().Pods(in.namespace).Get(context.Background(), tainr.GetPodName(), metav1.GetOptions{})
+	_, err := in.cli.CoreV1().Pods(in.namespace).Get(ctx, tainr.GetPodName(), metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
 
 	req := in.cli.CoreV1().Pods(in.namespace).GetLogs(tainr.GetPodName(), &options)
-	stream, err := req.Stream(context.Background())
+	stream, err := req.Stream(ctx)
 	if err != nil {
 		return err
 	}
@@ -56,8 +58,14 @@ func (in *instance) getLogs(tainr *types.Container, opts *LogOptions, stop chan 
 
 	if opts.Follow {
 		go func() {
-			<-stop
-			stopL <- struct{}{}
+			// the stream also ends when the caller is gone: without this the
+			// goroutine would wait for a stop that never comes, and hold the
+			// stream until the container itself ends
+			select {
+			case <-stop:
+				stopL <- struct{}{}
+			case <-ctx.Done():
+			}
 			stream.Close()
 		}()
 	}

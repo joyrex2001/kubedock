@@ -86,9 +86,13 @@ func UpdateContainerStatus(ctx context.Context, cr *ContextRouter, tainr *types.
 		return
 	}
 	run := st.Run
-	if err := cr.Limiter.Wait(ctx); err != nil {
-		klog.V(2).Infof("rate-limited status request for container: %s", tainr.ID)
-		return
+	// a router built by hand, as in tests, has no limiter: an uncapped
+	// check is better than a panic on the nil one
+	if cr.Limiter != nil {
+		if err := cr.Limiter.Wait(ctx); err != nil {
+			klog.V(2).Infof("rate-limited status request for container: %s", tainr.ID)
+			return
+		}
 	}
 	// the status lock is not held while the pod is read: it is not reentrant.
 	// The exit code comes back with the state, so the read leaves the
