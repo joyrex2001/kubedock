@@ -41,7 +41,9 @@ func (s *Server) Run(ctx context.Context) error {
 	cert := viper.GetString("server.tls-cert-file")
 	key := viper.GetString("server.tls-key-file")
 
-	errch := make(chan error, 1)
+	// both listeners report here, and only one of them is waited for: a
+	// channel that fits one error would park the sender of the other one
+	errch := make(chan error, 2)
 
 	go func() {
 		if tls {
