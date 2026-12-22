@@ -10,6 +10,7 @@ type ContainerCreateRequest struct {
 	Command      []string                    `json:"Command"`
 	Env          map[string]string           `json:"Env"`
 	User         string                      `json:"User"`
+	WorkDir      string                      `json:"work_dir"`
 	PortMappings []PortMapping               `json:"portmappings"`
 	Network      map[string]NetworksProperty `json:"Networks"`
 	Mounts       []Mount                     `json:"mounts"`

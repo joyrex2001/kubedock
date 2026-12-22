@@ -402,6 +402,34 @@ func TestStartContainerStdin(t *testing.T) {
 	}
 }
 
+func TestStartContainerWorkingDir(t *testing.T) {
+	// need to force the pod status or StartContainer will return state=DeployFailed
+	pt := &corev1.Pod{Status: corev1.PodStatus{
+		ContainerStatuses: []corev1.ContainerStatus{
+			{Name: "main", State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{Reason: "Completed"}}},
+		},
+	}}
+	for i, wd := range []string{"", "/app"} {
+		kub := &instance{
+			namespace:   "default",
+			cli:         fake.NewSimpleClientset(),
+			podTemplate: pt,
+			timeOut:     10,
+		}
+		in := &types.Container{ID: "rc752", ShortID: "tb303", Name: "f1spirit", WorkingDir: wd}
+		if _, err := kub.StartContainer(in); err != nil {
+			t.Errorf("failed test %d - unexpected return value %s", i, err)
+		}
+		o, err := kub.cli.(*fake.Clientset).Tracker().Get(schema.GroupVersionResource{Version: "v1", Resource: "pods"}, "default", "kubedock-f1spirit-tb303")
+		if err != nil {
+			t.Fatalf("failed test %d - unexpected return value %s", i, err)
+		}
+		if c := o.(*corev1.Pod).Spec.Containers[0]; c.WorkingDir != wd {
+			t.Errorf("failed test %d - expected workingDir=%q, but got %q", i, wd, c.WorkingDir)
+		}
+	}
+}
+
 func TestStartContainerIdempotency(t *testing.T) {
 	// Test that calling StartContainer twice doesn't delete the pod
 	existingPod := &corev1.Pod{

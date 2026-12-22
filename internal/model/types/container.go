@@ -29,6 +29,7 @@ type Container struct {
 	Entrypoint     []string
 	Cmd            []string
 	Env            []string
+	WorkingDir     string
 	Binds          []string
 	Mounts         []Mount
 	PreArchives    []PreArchive
