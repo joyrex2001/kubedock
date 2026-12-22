@@ -1,48 +1,58 @@
 name-template: 'kubedock-$RESOLVED_VERSION'
 tag-template: '$RESOLVED_VERSION'
-exclude-labels:
-  - 'skip-changelog'
 categories:
   - title: '💥 BREAKING CHANGES'
-    labels:
-      - 'breaking'
+    when:
+      label: 'breaking'
   - title: '🚀 Features'
-    labels:
-      - 'feature'
-      - 'enhancement'
+    when:
+      labels:
+        - 'feature'
+        - 'enhancement'
   - title: '🐛 Bug Fixes'
-    labels:
-      - 'fix'
-      - 'bugfix'
-      - 'bug'
+    when:
+      labels:
+        - 'fix'
+        - 'bugfix'
+        - 'bug'
   - title: '🧰 Maintenance'
-    labels:
-      - 'chore'
-      - 'documentation'
-      - 'ci'
-      - 'refactor'
-      - 'style'
-      - 'test'
+    when:
+      labels:
+        - 'chore'
+        - 'documentation'
+        - 'ci'
+        - 'refactor'
+        - 'style'
+        - 'test'
+  - type: 'pre-exclude'
+    when:
+      label: 'skip-changelog'
+  - type: 'version-resolver'
+    semver-increment: 'major'
+    when:
+      labels:
+        - 'major'
+        - 'breaking'
+  - type: 'version-resolver'
+    semver-increment: 'minor'
+    when:
+      labels:
+        - 'minor'
+        - 'refactor'
+        - 'enhancement'
+  - type: 'version-resolver'
+    semver-increment: 'patch'
+    when:
+      labels:
+        - 'patch'
+        - 'documentation'
+        - 'ci'
+        - 'style'
+        - 'test'
+  - type: 'version-resolver'
+    semver-increment: 'patch'
 change-template: '- $TITLE @$AUTHOR (#$NUMBER)'
 change-title-escapes: '\<*_&' # You can add # and @ to disable mentions, and add ` to disable code blocks.
-version-resolver:
-  major:
-    labels:
-      - 'major'
-      - 'breaking'
-  minor:
-    labels:
-      - 'minor'
-      - 'refactor'
-      - 'enhancement'
-  patch:
-    labels:
-      - 'patch'
-      - 'documentation'
-      - 'ci'
-      - 'style'
-      - 'test'
-  default: patch
 autolabeler:
   - label: 'breaking'
     title:
