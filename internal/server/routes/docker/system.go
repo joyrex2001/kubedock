@@ -38,7 +38,7 @@ func Info(cr *common.ContextRouter, c *gin.Context) {
 func Version(cr *common.ContextRouter, c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"Version":       config.DockerVersion,
-		"ApiVersion":    config.DockerAPIVersion,
+		"ApiVersion":    dockerAPIVersion(cr),
 		"MinAPIVersion": config.DockerMinAPIVersion,
 		"GitCommit":     config.Build,
 		"BuildTime":     config.Date,
@@ -48,13 +48,23 @@ func Version(cr *common.ContextRouter, c *gin.Context) {
 	})
 }
 
+// dockerAPIVersion returns the docker api version reported to clients:
+// the one configured with --docker-api-version, or else the highest
+// version kubedock implements.
+func dockerAPIVersion(cr *common.ContextRouter) string {
+	if cr.Config.DockerAPIVersion != "" {
+		return cr.Config.DockerAPIVersion
+	}
+	return config.DockerAPIVersion
+}
+
 // Ping - dummy endpoint you can use to test if the server is accessible.
 // https://docs.docker.com/engine/api/v1.41/#operation/SystemPing
 // HEAD "/_ping"
 // GET "/_ping"
 func Ping(cr *common.ContextRouter, c *gin.Context) {
 	w := c.Writer
-	w.Header().Set("API-Version", config.DockerAPIVersion)
+	w.Header().Set("API-Version", dockerAPIVersion(cr))
 	c.String(http.StatusOK, "OK")
 }
 
