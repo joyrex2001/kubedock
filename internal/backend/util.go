@@ -58,13 +58,13 @@ func (in *instance) MapContainerTCPPorts(tainr *types.Container) error {
 OUTER:
 	for _, pp := range tainr.GetContainerTCPPorts() {
 		// skip explicitly bound ports
-		for src, dst := range tainr.HostPorts {
+		for src, dst := range tainr.GetHostPorts() {
 			if src > 0 && dst == pp {
 				continue OUTER
 			}
 		}
 		// skip already mapped ports (for idempotency)
-		for _, dst := range tainr.MappedPorts {
+		for _, dst := range tainr.GetMappedPorts() {
 			if dst == pp {
 				continue OUTER
 			}
@@ -112,7 +112,7 @@ func (in *instance) takeListener(port int) net.Listener {
 // releaseListeners closes the listeners that are still held for the mapped
 // ports of given container.
 func (in *instance) releaseListeners(tainr *types.Container) {
-	for src := range tainr.MappedPorts {
+	for src := range tainr.GetMappedPorts() {
 		if l := in.takeListener(src); l != nil {
 			l.Close()
 		}
