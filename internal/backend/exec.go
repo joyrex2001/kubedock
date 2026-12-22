@@ -51,7 +51,11 @@ func (in *instance) ExecContainer(tainr *types.Container, ex *types.Exec, stdin 
 	}
 
 	err = exec.RemoteCmd(req)
-	return in.parseExecResponse(err)
+	msgw := req.Stderr
+	if ex.TTY {
+		msgw = req.Stdout
+	}
+	return in.execResult(err, msgw, ex.TTY)
 }
 
 // parseExecResponse will take the given error and will parse the string to
