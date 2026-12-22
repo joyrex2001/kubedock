@@ -270,15 +270,24 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 		klog.Errorf("error during hijack connection: %s", err)
 		return
 	}
-	defer httputil.CloseStreams(in, out)
+	// net/http forgot this connection when it was hijacked: this request is
+	// the only thing that can release it, and closing it also ends the stdin
+	// copy. Half-close first so the client reads what is already written,
+	// then drain what was sent but never read: a full close with unread
+	// input resets the connection and discards that output.
+	defer func() {
+		httputil.CloseStreams(in, out)
+		if d, ok := in.(interface{ SetReadDeadline(time.Time) error }); ok {
+			_ = d.SetReadDeadline(time.Now().Add(time.Second))
+		}
+		_, _ = io.Copy(io.Discard, in)
+		_ = in.Close()
+	}()
 	httputil.UpgradeConnection(r, out)
 
 	stop := make(chan struct{}, 1)
 	tainr.AddAttachChannel(stop)
 	defer tainr.RemoveAttachChannel(stop)
-	// net/http forgot this connection when it was hijacked: this request is the
-	// only thing that can release it, and closing it also ends the stdin copy
-	defer in.Close()
 
 	defer PublishContainerEvent(cr, tainr, events.Detach)
 	// unless a detach, stop or remove ended the stream, it ended because the
