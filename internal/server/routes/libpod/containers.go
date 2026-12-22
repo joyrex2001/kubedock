@@ -306,7 +306,7 @@ func getContainerInfo(ctx context.Context, cr *common.ContextRouter, tainr *type
 			"Dead":       st.Failed,
 			"StartedAt":  tainr.Created.Format("2006-01-02T15:04:05Z"),
 			"FinishedAt": st.Finished.Format("2006-01-02T15:04:05Z"),
-			"ExitCode":   0,
+			"ExitCode":   st.ExitCode,
 			"Error":      errstr,
 		}
 		res["Config"] = gin.H{
