@@ -30,7 +30,13 @@ func PackFolder(src string, buf io.Writer) error {
 	tw := tar.NewWriter(buf)
 
 	// walk through every file in the folder
-	filepath.Walk(src, func(file string, fi os.FileInfo, err error) error {
+	if err := filepath.Walk(src, func(file string, fi os.FileInfo, err error) error {
+		if err != nil {
+			// given entry could not be stat'ed (removed while walking
+			// the folder, no permission); fi is nil in that case
+			return err
+		}
+
 		// generate tar header
 		header, err := tar.FileInfoHeader(fi, file)
 		if err != nil {
@@ -55,12 +61,27 @@ func PackFolder(src string, buf io.Writer) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(tw, data); err != nil {
-				return err
+			// close here, not with defer: the callback runs for every
+			// file, and a defer would keep every handle open until the
+			// walk is done, past the file descriptor limit on large
+			// folders
+			_, copyErr := io.Copy(tw, data)
+			closeErr := data.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeErr != nil {
+				return closeErr
 			}
 		}
 		return nil
-	})
+	}); err != nil {
+		// terminate the archive before reporting the failure, so the
+		// reader sees a valid end of a truncated archive rather than a
+		// stream that stops mid-entry
+		tw.Close()
+		return err
+	}
 
 	// produce tar
 	if err := tw.Close(); err != nil {
