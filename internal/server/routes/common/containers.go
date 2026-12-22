@@ -274,8 +274,8 @@ func ContainerAttach(cr *ContextRouter, c *gin.Context) {
 
 	stop := make(chan struct{}, 1)
 	tainr.AddAttachChannel(stop)
+	defer tainr.RemoveAttachChannel(stop)
 
-	defer tainr.SignalDetach()
 	defer PublishContainerEvent(cr, tainr, events.Detach)
 	// unless a detach, stop or remove ended the stream, it ended because the
 	// container exited: publish its die event

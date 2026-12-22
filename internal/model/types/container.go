@@ -606,6 +606,29 @@ func (co *Container) AddAttachChannel(stop chan struct{}) {
 	co.AttachChannels = append(co.AttachChannels, stop)
 }
 
+// RemoveAttachChannel ends the attach of a request that has ended, and
+// leaves the others alone. Its channel is closed and not only forgotten:
+// the readers of it, the watcher of a followed log stream for one, wait on
+// it and would otherwise stay until the container ends. A channel that is
+// no longer there has already been closed by SignalDetach, stop, kill or
+// remove.
+func (co *Container) RemoveAttachChannel(stop chan struct{}) {
+	co.chMu.Lock()
+	found := false
+	for i, ch := range co.AttachChannels {
+		if ch == stop {
+			co.AttachChannels = append(co.AttachChannels[:i], co.AttachChannels[i+1:]...)
+			found = true
+			break
+		}
+	}
+	co.chMu.Unlock()
+	// closed outside of the lock, as a reader that wakes up may take it
+	if found {
+		close(stop)
+	}
+}
+
 // HasAttachChannels returns whether a client is attached to the container.
 func (co *Container) HasAttachChannels() bool {
 	co.chMu.Lock()
