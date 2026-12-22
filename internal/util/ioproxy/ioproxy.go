@@ -76,7 +76,7 @@ func (w *IoProxy) writeAll(writer io.Writer, buf []byte) error {
 func (w *IoProxy) process() int {
 	bufferLength := len(w.buf)
 	// Iterate over the buffer to find newline characters
-	for pos := 0; pos < bufferLength; pos++ {
+	for pos := range bufferLength {
 		if w.buf[pos] == '\n' {
 			w.write(w.buf[:pos+1])
 			w.buf = w.buf[pos+1:]

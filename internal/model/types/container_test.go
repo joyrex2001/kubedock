@@ -573,13 +573,13 @@ func TestGetTCPPorts(t *testing.T) {
 		out []int
 	}{
 		{
-			in: &Container{ExposedPorts: map[string]interface{}{
+			in: &Container{ExposedPorts: map[string]any{
 				"sh101":     0,
 				"303/tcp":   0,
 				"606/udp":   0,
 				"tr808/tcp": 0,
 				"909/tcp":   0,
-			}, ImagePorts: map[string]interface{}{
+			}, ImagePorts: map[string]any{
 				"sh101":     0,
 				"303/tcp":   0,
 				"606/udp":   0,
@@ -659,10 +659,10 @@ func TestGetServicePorts(t *testing.T) {
 		out map[int]int
 	}{
 		{
-			in: &Container{ExposedPorts: map[string]interface{}{
+			in: &Container{ExposedPorts: map[string]any{
 				"303/tcp": 0,
 				"909/tcp": 0,
-			}, ImagePorts: map[string]interface{}{
+			}, ImagePorts: map[string]any{
 				"606/tcp": 0,
 			}, HostPorts: map[int]int{
 				202: 202,
@@ -670,10 +670,10 @@ func TestGetServicePorts(t *testing.T) {
 			out: map[int]int{202: 202, 303: 303, 606: 606, 909: 909},
 		},
 		{
-			in: &Container{ExposedPorts: map[string]interface{}{
+			in: &Container{ExposedPorts: map[string]any{
 				"303/tcp": 0,
 				"909/tcp": 0,
-			}, ImagePorts: map[string]interface{}{
+			}, ImagePorts: map[string]any{
 				"303/tcp": 0,
 			}, HostPorts: map[int]int{
 				-202: 202,
@@ -681,10 +681,10 @@ func TestGetServicePorts(t *testing.T) {
 			out: map[int]int{202: 202, 303: 303, 909: 909},
 		},
 		{
-			in: &Container{ExposedPorts: map[string]interface{}{
+			in: &Container{ExposedPorts: map[string]any{
 				"303/tcp": 0,
 				"909/tcp": 0,
-			}, ImagePorts: map[string]interface{}{
+			}, ImagePorts: map[string]any{
 				"303/tcp": 0,
 			}, HostPorts: map[int]int{
 				-202: 202,
@@ -941,8 +941,9 @@ func TestMatch(t *testing.T) {
 	}
 }
 
+//go:fix inline
 func makeIntPointer(x int64) *int64 {
-	return &x
+	return new(x)
 }
 
 func ptrToString(v *int64) string {

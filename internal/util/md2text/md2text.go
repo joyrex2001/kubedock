@@ -10,7 +10,7 @@ import (
 // ToText will convert given markdown to a ascii text and
 // wraps the text to fit within given width.
 func ToText(text string, cols int) string {
-	res := ""
+	var res strings.Builder
 	scanner := bufio.NewScanner(strings.NewReader(text))
 	raw := false
 	render := true
@@ -41,41 +41,41 @@ func ToText(text string, cols int) string {
 			continue
 		} else {
 			if len(table) > 0 {
-				res += renderTable(table)
+				res.WriteString(renderTable(table))
 				table = []string{}
 			}
 		}
 
 		if !raw {
 			line = convertHeader(line)
-			res += wrapString(line, cols)
+			res.WriteString(wrapString(line, cols))
 		} else {
-			res += "  " + line
+			res.WriteString("  " + line)
 		}
-		res += "\n"
+		res.WriteString("\n")
 	}
 
-	return res
+	return res.String()
 }
 
 // wrapString will wrap a string into multiple lines in order to make it
 // fit the given maximum column width.
 func wrapString(text string, cols int) string {
-	res := ""
+	var res strings.Builder
 	line := ""
-	for _, w := range strings.Split(text, " ") {
+	for w := range strings.SplitSeq(text, " ") {
 		if len(w)+len(line) < cols {
 			if line != "" {
 				line += " "
 			}
 			line += w
 		} else {
-			res += line
+			res.WriteString(line)
 			line = "\n" + w
 		}
 	}
-	res += line
-	return res
+	res.WriteString(line)
+	return res.String()
 }
 
 // convertHeader will convert a markdown header to an
@@ -103,7 +103,7 @@ func convertHeader(text string) string {
 
 // renderTable will render a markdown to text.
 func renderTable(rows []string) string {
-	out := ""
+	var out strings.Builder
 
 	headers := strings.Split(strings.Trim(rows[0], "|"), "|")
 	data := make([][]string, len(rows)-2)
@@ -122,36 +122,36 @@ func renderTable(rows []string) string {
 		}
 	}
 
-	out += renderLine(colWidths)
-	out += renderRow(headers, colWidths)
-	out += renderLine(colWidths)
+	out.WriteString(renderLine(colWidths))
+	out.WriteString(renderRow(headers, colWidths))
+	out.WriteString(renderLine(colWidths))
 	for _, row := range data {
-		out += renderRow(row, colWidths)
+		out.WriteString(renderRow(row, colWidths))
 	}
-	out += renderLine(colWidths)
+	out.WriteString(renderLine(colWidths))
 
-	return out
+	return out.String()
 }
 
 // renderRow will render a row within a markdown table.
 func renderRow(row []string, colWidths []int) string {
-	out := ""
+	var out strings.Builder
 	for i, cell := range row {
-		out += fmt.Sprintf("| %-*s ", colWidths[i], cell)
+		fmt.Fprintf(&out, "| %-*s ", colWidths[i], cell)
 	}
-	out += "|\n"
-	return out
+	out.WriteString("|\n")
+	return out.String()
 }
 
 // renderLine will render a divider line in a markdown table.
 func renderLine(colWidths []int) string {
-	out := ""
+	var out strings.Builder
 	for _, width := range colWidths {
-		out += "+"
+		out.WriteString("+")
 		for i := 0; i < width+2; i++ {
-			out += "-"
+			out.WriteString("-")
 		}
 	}
-	out += "+\n"
-	return out
+	out.WriteString("+\n")
+	return out.String()
 }

@@ -33,11 +33,11 @@ type Container struct {
 	Mounts         []Mount
 	PreArchives    []PreArchive
 	HostIP         string
-	ExposedPorts   map[string]interface{}
-	ImagePorts     map[string]interface{}
+	ExposedPorts   map[string]any
+	ImagePorts     map[string]any
 	HostPorts      map[int]int
 	MappedPorts    map[int]int
-	Networks       map[string]interface{}
+	Networks       map[string]any
 	NetworkAliases []string
 	StopChannels   []chan struct{}
 	AttachChannels []chan struct{}
@@ -216,7 +216,7 @@ func (co *Container) GetNodeSelector(nodesel map[string]string) (map[string]stri
 		nodesel = map[string]string{}
 	}
 
-	for _, s := range strings.Split(selector, ",") {
+	for s := range strings.SplitSeq(selector, ",") {
 		if k, v, err := splitNodeSelector(s); err == nil {
 			nodesel[k] = v
 		} else {
@@ -391,7 +391,7 @@ func (co *Container) GetServicePorts() map[int]int {
 }
 
 // getTCPPorts will return a list of all tcp ports in given map.
-func (co *Container) getTCPPorts(ports map[string]interface{}) []int {
+func (co *Container) getTCPPorts(ports map[string]any) []int {
 	res := []int{}
 	if ports == nil {
 		return res
@@ -663,7 +663,7 @@ func (co *Container) ResetDied() {
 // ConnectNetwork will attach a network to the container.
 func (co *Container) ConnectNetwork(id string) {
 	if co.Networks == nil {
-		co.Networks = map[string]interface{}{}
+		co.Networks = map[string]any{}
 	}
 	co.Networks[id] = nil
 }
