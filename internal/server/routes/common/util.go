@@ -59,6 +59,11 @@ func StartContainer(cr *ContextRouter, tainr *types.Container) error {
 		tainr.Finished = time.Now()
 	}
 	tainr.UnlockStatus()
+	if tainr.GetStatus().Completed {
+		// the run ended during the start, before any status check or
+		// attach could see it, so no die event is published for it
+		scheduleAutoRemove(cr, tainr)
+	}
 
 	tainr.SetHostIP("0.0.0.0")
 	if cr.Config.PortForward {

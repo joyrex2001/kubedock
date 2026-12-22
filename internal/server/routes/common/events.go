@@ -41,6 +41,7 @@ func PublishContainerEvent(cr *ContextRouter, tainr *types.Container, action str
 func PublishDie(cr *ContextRouter, tainr *types.Container) {
 	if tainr.MarkDied() {
 		PublishContainerEvent(cr, tainr, events.Die)
+		scheduleAutoRemove(cr, tainr)
 	}
 }
 
