@@ -43,7 +43,7 @@ type statusBackend struct {
 	states []backend.DeployState
 }
 
-func (b *statusBackend) GetContainerStatus(tainr *types.Container) (backend.DeployState, error) {
+func (b *statusBackend) GetContainerStatus(tainr *types.Container) (backend.DeployState, int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := b.states[0]
@@ -51,9 +51,9 @@ func (b *statusBackend) GetContainerStatus(tainr *types.Container) (backend.Depl
 		b.states = b.states[1:]
 	}
 	if st == backend.DeployCompleted {
-		tainr.ExitCode = 4
+		return st, 4, nil
 	}
-	return st, nil
+	return st, 0, nil
 }
 
 func TestPublishContainerEvent(t *testing.T) {

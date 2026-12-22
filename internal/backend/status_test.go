@@ -35,15 +35,18 @@ func TestGetContainerStatusExitCode(t *testing.T) {
 			}),
 		}
 		tainr := &types.Container{ID: "rc752", ShortID: "tr909", Name: "f1spirit"}
-		state, err := kub.GetContainerStatus(tainr)
+		state, code, err := kub.GetContainerStatus(tainr)
 		if (err != nil) != tst.err {
 			t.Errorf("failed test %d - unexpected error %v", i, err)
 		}
 		if state != tst.state {
 			t.Errorf("failed test %d - expected state %d, but got %d", i, tst.state, state)
 		}
-		if tainr.ExitCode != tst.code {
-			t.Errorf("failed test %d - expected exit code %d, but got %d", i, tst.code, tainr.ExitCode)
+		if code != tst.code {
+			t.Errorf("failed test %d - expected exit code %d, but got %d", i, tst.code, code)
+		}
+		if tainr.ExitCode != 0 {
+			t.Errorf("failed test %d - the read stored exit code %d on the container", i, tainr.ExitCode)
 		}
 	}
 }

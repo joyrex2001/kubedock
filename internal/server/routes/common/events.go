@@ -30,7 +30,7 @@ func PublishContainerEvent(cr *ContextRouter, tainr *types.Container, action str
 	attrs["name"] = strings.TrimPrefix(tainr.Name, "/")
 	attrs["image"] = tainr.Image
 	if action == events.Die {
-		attrs["exitCode"] = strconv.Itoa(tainr.ExitCode)
+		attrs["exitCode"] = strconv.Itoa(tainr.GetStatus().ExitCode)
 	}
 	cr.Events.Publish(tainr.ID, events.Container, action, attrs)
 }
@@ -51,20 +51,28 @@ func PublishDie(cr *ContextRouter, tainr *types.Container) {
 func waitExit(cr *ContextRouter, tainr *types.Container) {
 	for i := 0; i < waitExitTries; i++ {
 		tainr.Lock()
-		tainr.LockStatus()
-		if tainr.Removed || !tainr.Running || tainr.Completed {
-			tainr.UnlockStatus()
+		st := tainr.GetStatus()
+		if tainr.Removed || !st.Running || st.Completed {
 			tainr.Unlock()
 			return
 		}
-		state, err := cr.Backend.GetContainerStatus(tainr)
+		// the status lock is not held while the pod is read: it is not
+		// reentrant. The exit code comes back with the state, so the read
+		// leaves the container alone
+		state, code, err := cr.Backend.GetContainerStatus(tainr)
 		exited := err == nil && state == backend.DeployCompleted
 		if exited {
+			tainr.LockStatus()
+			// the run ended, so what marked it failed was a check that
+			// could not read the pod, not the run itself; a status check
+			// that ran during the read above may have set it
+			tainr.Failed = false
+			tainr.ExitCode = code
 			tainr.Finished = time.Now()
 			tainr.Completed = true
 			tainr.Running = false
+			tainr.UnlockStatus()
 		}
-		tainr.UnlockStatus()
 		tainr.Unlock()
 		if exited {
 			PublishDie(cr, tainr)

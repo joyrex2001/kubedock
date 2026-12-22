@@ -465,7 +465,9 @@ func TestWaitReadyState(t *testing.T) {
 				cli:       fake.NewSimpleClientset(),
 			},
 			in:    &types.Container{Name: "f1spirit"},
-			state: DeployFailed,
+			// the pod was not read, so its state is unknown: pending,
+			// with the error, not failed
+			state: DeployPending,
 			out:   true,
 		},
 		{
@@ -1288,4 +1290,54 @@ func TestAddPreArchivesItemModeMasked(t *testing.T) {
 			t.Errorf("mode %o: expected item mode %o, got %o", tst.in, tst.want, got)
 		}
 	}
+}
+
+// A read of the status of a terminated pod returns its exit code and
+// leaves the container alone, so a read that runs while a restart replaces
+// the container cannot put the old run's code on the new one.
+func TestGetContainerStatusLeavesTheContainerAlone(t *testing.T) {
+	pod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "kubedock-code-abc124",
+			Namespace: "default",
+			Labels:    map[string]string{config.LabelContainerID: "abc124"},
+		},
+		Status: corev1.PodStatus{
+			Phase: corev1.PodFailed,
+			ContainerStatuses: []corev1.ContainerStatus{{
+				Name:  "main",
+				State: corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 7, Reason: "Error"}},
+			}},
+		},
+	}
+	kub := &instance{
+		namespace:   "default",
+		cli:         fake.NewSimpleClientset(pod),
+		podTemplate: &corev1.Pod{},
+		timeOut:     1,
+	}
+	tainr := &types.Container{
+		ID:       "rc753",
+		ShortID:  "abc124",
+		Name:     "code",
+		Networks: map[string]any{"bridge": true},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 200; i++ {
+			state, code, err := kub.GetContainerStatus(tainr)
+			if err != nil || state != DeployCompleted || code != 7 {
+				t.Errorf("expected the pod to read as completed with code 7, got %d (%d, %v)", state, code, err)
+				return
+			}
+		}
+	}()
+	for i := 0; i < 200; i++ {
+		if code := tainr.GetStatus().ExitCode; code != 0 {
+			t.Errorf("the read stored exit code %d on the container", code)
+			return
+		}
+	}
+	<-done
 }

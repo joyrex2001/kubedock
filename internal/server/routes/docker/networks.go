@@ -146,7 +146,7 @@ func NetworksConnect(cr *common.ContextRouter, c *gin.Context) {
 	n := len(tainr.NetworkAliases)
 	addNetworkAliases(tainr, in.EndpointConfig)
 
-	if tainr.Running && n != len(tainr.NetworkAliases) {
+	if tainr.GetStatus().Running && n != len(tainr.NetworkAliases) {
 		klog.Warningf("adding networkaliases to a running container, will not create new services...")
 	}
 	if err := cr.DB.SaveContainer(tainr); err != nil {

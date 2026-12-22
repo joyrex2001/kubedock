@@ -1,0 +1,274 @@
+package common
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"golang.org/x/time/rate"
+	kerrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/joyrex2001/kubedock/internal/backend"
+	"github.com/joyrex2001/kubedock/internal/events"
+	"github.com/joyrex2001/kubedock/internal/model"
+	"github.com/joyrex2001/kubedock/internal/model/types"
+)
+
+// blockedStatusBackend reads the pod when the test lets it, then reports an
+// error, so a check of the status of a container that ended in the meantime
+// has something to overwrite it with.
+type blockedStatusBackend struct {
+	backend.Backend
+	started chan struct{}
+	read    chan struct{}
+}
+
+func (b *blockedStatusBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	close(b.started)
+	<-b.read
+	return backend.DeployRunning, 0, errors.New("no contact with the pod")
+}
+
+// completedStatusBackend reads the pod when the test lets it, then reports
+// the container as completed, as a pod of a run that has since ended would.
+type completedStatusBackend struct {
+	backend.Backend
+	started chan struct{}
+	read    chan struct{}
+}
+
+func (b *completedStatusBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	close(b.started)
+	<-b.read
+	return backend.DeployCompleted, 0, nil
+}
+
+// A restart during the pod read starts a new run, and the old run's result
+// must not be applied to it: the check must not mark the fresh run completed.
+func TestUpdateContainerStatusLeavesANewRunAlone(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	kub := &completedStatusBackend{started: make(chan struct{}), read: make(chan struct{})}
+	cr := &ContextRouter{
+		DB: db, Backend: kub, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "restarted", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		UpdateContainerStatus(cr, tainr)
+	}()
+	<-kub.started
+	// a restart starts a new run while the pod of the old one is read
+	tainr.LockStatus()
+	tainr.Run++
+	tainr.Completed = false
+	tainr.Running = true
+	tainr.UnlockStatus()
+	close(kub.read)
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected the check to come back")
+	}
+	st := tainr.GetStatus()
+	if st.Completed || !st.Running {
+		t.Errorf("expected the new run to stay running, got %+v", st)
+	}
+}
+
+// A check of the status reads the pod without the lock of the status, so the
+// container may have ended while it waited: the check must not then mark a
+// container that another check ended as failed.
+func TestUpdateContainerStatusLeavesAContainerAnotherCheckEnded(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	kub := &blockedStatusBackend{started: make(chan struct{}), read: make(chan struct{})}
+	cr := &ContextRouter{
+		DB: db, Backend: kub, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "ended", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		UpdateContainerStatus(cr, tainr)
+	}()
+	<-kub.started
+	// another check, or a stop, ends the container while the pod is read
+	tainr.LockStatus()
+	tainr.Completed = true
+	tainr.Running = false
+	tainr.Finished = time.Now()
+	tainr.UnlockStatus()
+	close(kub.read)
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected the check to come back")
+	}
+	st := tainr.GetStatus()
+	if st.Failed {
+		t.Error("expected a container that ended to stay out of the failed state")
+	}
+	if !st.Completed || st.Running {
+		t.Errorf("expected the container to stay ended, got %+v", st)
+	}
+}
+
+// gonePodBackend reports the pod of a container as gone, as a read of a pod
+// that was deleted would.
+type gonePodBackend struct {
+	backend.Backend
+}
+
+func (b *gonePodBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	return backend.DeployFailed, 0, kerrors.NewNotFound(schema.GroupResource{Resource: "pods"}, "kubedock-gone")
+}
+
+// failedStartBackend reports the start of a container as failed.
+type failedStartBackend struct {
+	backend.Backend
+}
+
+func (b *failedStartBackend) StartContainer(*types.Container) (backend.DeployState, error) {
+	return backend.DeployFailed, errors.New("cannot create the pod")
+}
+
+// A start that fails must not leave the flags that ended the previous
+// run: a Completed from it would keep every check from looking at the
+// new run, and the container could not be started again.
+func TestStartContainerFailureDropsThePreviousRun(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	cr := &ContextRouter{
+		DB: db, Backend: &failedStartBackend{}, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "restarted", Image: "alpine:3.20", Completed: true, Stopped: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	if err := StartContainer(cr, tainr); err == nil {
+		t.Fatal("expected the start to fail")
+	}
+
+	st := tainr.GetStatus()
+	if st.Completed || st.Stopped || st.Killed {
+		t.Errorf("expected the flags of the previous run to be dropped, got %+v", st)
+	}
+	if !st.Failed || st.Running {
+		t.Errorf("expected a failed start to mark the container failed and not running, got %+v", st)
+	}
+}
+
+// runningStatusBackend reports the pod of a container as running.
+type runningStatusBackend struct {
+	backend.Backend
+}
+
+func (b *runningStatusBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	return backend.DeployRunning, 0, nil
+}
+
+// terminalStatusBackend reports the pod of a container in a state that will
+// never start, as a read of a pod with a StartError would.
+type terminalStatusBackend struct {
+	backend.Backend
+}
+
+func (b *terminalStatusBackend) GetContainerStatus(*types.Container) (backend.DeployState, int, error) {
+	return backend.DeployFailed, 0, errors.New("failed to start container")
+}
+
+// A container that failed to start but has a pod running is picked up by
+// the next check, as only the watch could revive it before.
+func TestUpdateContainerStatusRevivesAFailedContainer(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	cr := &ContextRouter{
+		DB: db, Backend: &runningStatusBackend{}, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "revived", Image: "alpine:3.20", Failed: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	UpdateContainerStatus(cr, tainr)
+
+	st := tainr.GetStatus()
+	if st.Failed || !st.Running {
+		t.Errorf("expected a running pod to revive the container, got %+v", st)
+	}
+}
+
+// A check that reads a pod in a state that will never start ends the
+// container, as a Failed that still runs would hang every wait on it.
+func TestUpdateContainerStatusEndsATerminalFailure(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	cr := &ContextRouter{
+		DB: db, Backend: &terminalStatusBackend{}, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "terminal", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	UpdateContainerStatus(cr, tainr)
+
+	st := tainr.GetStatus()
+	if !st.Failed || st.Running {
+		t.Errorf("expected a terminal pod state to end the container as failed, got %+v", st)
+	}
+}
+
+// A check that finds the pod gone ends the container, so a wait on it
+// returns; a check that only fails to read the pod leaves it running, so
+// the next check can still see the run going.
+func TestUpdateContainerStatusEndsAGonePod(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	cr := &ContextRouter{
+		DB: db, Backend: &gonePodBackend{}, Events: events.New(), Config: Config{},
+		Limiter: rate.NewLimiter(rate.Limit(10), 1),
+	}
+	tainr := &types.Container{Name: "gone-pod", Image: "alpine:3.20", Running: true}
+	if err := db.SaveContainer(tainr); err != nil {
+		t.Fatalf("unexpected error saving container: %s", err)
+	}
+
+	UpdateContainerStatus(cr, tainr)
+
+	st := tainr.GetStatus()
+	if !st.Failed || st.Running {
+		t.Errorf("expected a gone pod to end the container as failed, got %+v", st)
+	}
+}

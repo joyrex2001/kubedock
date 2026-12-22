@@ -69,7 +69,7 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 	if !LockContainer(c, tainr) {
 		return
 	}
-	if !tainr.Running && !tainr.Completed && cr.Config.PreArchive {
+	if st := tainr.GetStatus(); !st.Running && !st.Completed && cr.Config.PreArchive {
 		// A pre-archive is kept whole until the container starts, so with
 		// --pre-archive a copy to a container that has not started is still
 		// read into memory.
@@ -96,7 +96,7 @@ func PutArchive(cr *ContextRouter, c *gin.Context) {
 		archive = bytes.NewReader(dat)
 	}
 
-	if !tainr.Running && !tainr.Completed && !cr.Config.PreArchive {
+	if st := tainr.GetStatus(); !st.Running && !st.Completed && !cr.Config.PreArchive {
 		if err := StartContainer(cr, tainr); err != nil {
 			tainr.Unlock()
 			httputil.Error(c, http.StatusInternalServerError, err)
