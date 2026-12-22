@@ -56,6 +56,10 @@ type Config struct {
 	// PollBurst defines the maximum burst of poll requests towards the backend.
 	// Defaults to DefaultPollBurst if zero.
 	PollBurst int
+
+	// DockerAPIVersion is the docker api version reported to clients.
+	// Defaults to config.DockerAPIVersion if empty.
+	DockerAPIVersion string
 }
 
 // ContextRouter is the object that contains shared context for the kubedock API endpoints.

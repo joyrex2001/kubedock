@@ -9,6 +9,7 @@ import (
 	"k8s.io/klog"
 
 	"github.com/joyrex2001/kubedock/internal/backend"
+	"github.com/joyrex2001/kubedock/internal/config"
 	"github.com/joyrex2001/kubedock/internal/server/httputil"
 	"github.com/joyrex2001/kubedock/internal/server/routes"
 	"github.com/joyrex2001/kubedock/internal/server/routes/common"
@@ -29,6 +30,12 @@ func New(kub backend.Backend) *Server {
 func (s *Server) Run(ctx context.Context) error {
 	if !klog.V(2) {
 		gin.SetMode(gin.ReleaseMode)
+	}
+
+	// a version kubedock cannot report stops it at start, rather than
+	// making clients send what it does not handle
+	if err := config.CheckDockerAPIVersion(viper.GetString("server.docker-api-version")); err != nil {
+		return err
 	}
 
 	router := s.getGinEngine()
@@ -154,6 +161,9 @@ func (s *Server) getGinEngine() *gin.Engine {
 
 	klog.Infof("using namespace: %s", viper.GetString("kubernetes.namespace"))
 
+	apiv := viper.GetString("server.docker-api-version")
+	klog.Infof("docker api version: %s", apiv)
+
 	cr, err := common.NewContextRouter(s.kub, common.Config{
 		Inspector:               insp,
 		RequestCPU:              reqcpu,
@@ -172,6 +182,7 @@ func (s *Server) getGinEngine() *gin.Engine {
 		MemoryAsLimit:           mal,
 		PollRate:                pollRate,
 		PollBurst:               pollBurst,
+		DockerAPIVersion:        apiv,
 	})
 	if err != nil {
 		klog.Errorf("error setting up context: %s", err)

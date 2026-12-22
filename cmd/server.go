@@ -71,6 +71,7 @@ func init() {
 	serverCmd.PersistentFlags().Int("kube-api-burst", 0, "Maximum burst for requests to the Kubernetes API (0 uses client default)")
 	serverCmd.PersistentFlags().Float64("poll-rate", 0, "Maximum polling requests per second towards the backend (0 uses default of 1)")
 	serverCmd.PersistentFlags().Int("poll-burst", 0, "Maximum burst of poll requests towards the backend (0 uses default of 3)")
+	serverCmd.PersistentFlags().String("docker-api-version", config.DockerAPIVersion, "Docker API version reported to clients, from "+config.DockerMinAPIVersion+" up to the default, the highest version kubedock implements")
 	serverCmd.PersistentFlags().Bool("enable-copy-helper", false, "Install a copy helper in every container, so copying files to and from containers works without tar or a shell in the image")
 	serverCmd.PersistentFlags().Bool("wait-kubelet-ready", false, "Wait until the kubelet of the node a container runs on serves logs before using the container")
 
@@ -112,6 +113,7 @@ func init() {
 	viper.BindPFlag("kubernetes.burst", serverCmd.PersistentFlags().Lookup("kube-api-burst"))
 	viper.BindPFlag("server.poll-rate", serverCmd.PersistentFlags().Lookup("poll-rate"))
 	viper.BindPFlag("server.poll-burst", serverCmd.PersistentFlags().Lookup("poll-burst"))
+	viper.BindPFlag("server.docker-api-version", serverCmd.PersistentFlags().Lookup("docker-api-version"))
 	viper.BindPFlag("enable-copy-helper", serverCmd.PersistentFlags().Lookup("enable-copy-helper"))
 	viper.BindPFlag("kubernetes.wait-kubelet-ready", serverCmd.PersistentFlags().Lookup("wait-kubelet-ready"))
 
@@ -142,6 +144,7 @@ func init() {
 	viper.BindEnv("kubernetes.burst", "K8S_BURST")
 	viper.BindEnv("server.poll-rate", "POLL_RATE")
 	viper.BindEnv("server.poll-burst", "POLL_BURST")
+	viper.BindEnv("server.docker-api-version", "SERVER_DOCKER_API_VERSION")
 	viper.BindEnv("pre-archive-max-configmaps", "PRE_ARCHIVE_MAX_CONFIGMAPS")
 	viper.BindEnv("kubernetes.wait-kubelet-ready", "WAIT_KUBELET_READY")
 	viper.BindEnv("enable-copy-helper", "ENABLE_COPY_HELPER")
