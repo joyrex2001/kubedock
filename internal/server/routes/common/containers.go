@@ -380,7 +380,6 @@ func ContainerResize(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{})
-	return
 }
 
 // ContainerRename - rename a container.
