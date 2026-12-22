@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -457,6 +458,37 @@ func TestGetContainerInfoWorkingDir(t *testing.T) {
 		}
 		if cfg["WorkingDir"] != wd {
 			t.Errorf("failed test %d - expected WorkingDir=%q, but got %v", i, wd, cfg["WorkingDir"])
+		}
+	}
+}
+
+// A list spells the state of a container as docker does: the lifecycle word in
+// State, and what happened to it in Status.
+func TestGetContainerInfoListState(t *testing.T) {
+	db, err := model.New()
+	if err != nil {
+		t.Fatalf("unexpected error creating database: %s", err)
+	}
+	now := time.Now()
+	tests := []struct {
+		tainr  *types.Container
+		state  string
+		prefix string
+	}{
+		{&types.Container{ID: "rc753", ShortID: "tb304", Name: "up", Running: true, Created: now.Add(-90 * time.Second)}, "running", "Up "},
+		{&types.Container{ID: "rc754", ShortID: "tb305", Name: "gone", Completed: true, ExitCode: 7, Created: now.Add(-time.Hour), Finished: now.Add(-10 * time.Second)}, "exited", "Exited (7) "},
+		{&types.Container{ID: "rc755", ShortID: "tb306", Name: "fresh", Created: now}, "created", "created"},
+	}
+	for i, tst := range tests {
+		// the watch is on, so a list without detail does not poll the pod
+		cr := &common.ContextRouter{DB: db}
+		cr.SetWatching(true)
+		res := getContainerInfo(context.Background(), cr, tst.tainr, false)
+		if res["State"] != tst.state {
+			t.Errorf("failed test %d - expected State %q, but got %v", i, tst.state, res["State"])
+		}
+		if s, ok := res["Status"].(string); !ok || !strings.HasPrefix(s, tst.prefix) {
+			t.Errorf("failed test %d - expected Status %q..., but got %v", i, tst.prefix, res["Status"])
 		}
 	}
 }
