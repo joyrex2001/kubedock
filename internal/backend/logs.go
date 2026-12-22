@@ -57,13 +57,21 @@ func (in *instance) getLogs(ctx context.Context, tainr *types.Container, opts *L
 	stopL := make(chan struct{}, 1)
 
 	if opts.Follow {
+		// the watch below has to end with this request: the request ends when
+		// the output of the container ends or the write of a line to the
+		// client fails, while the stop of the container may come much later,
+		// or never, and the goroutine would wait for it forever
+		done := make(chan struct{})
+		defer close(done)
 		go func() {
-			// the stream also ends when the caller is gone: without this the
+			// the stream ends when the caller asks for it, when it ends on its
+			// own, or when the caller is gone: without the last one the
 			// goroutine would wait for a stop that never comes, and hold the
 			// stream until the container itself ends
 			select {
 			case <-stop:
 				stopL <- struct{}{}
+			case <-done:
 			case <-ctx.Done():
 			}
 			stream.Close()
@@ -74,7 +82,6 @@ func (in *instance) getLogs(ctx context.Context, tainr *types.Container, opts *L
 		// close when container is done
 		select {
 		case <-stopL:
-			close(stopL)
 			return nil
 		default:
 		}
