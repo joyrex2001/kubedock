@@ -45,6 +45,11 @@ type Config struct {
 	NodeSelector string
 	// IgnoreContainerMemory is used to ignore Docker memory settings and use requests/limits from Kubedock config
 	IgnoreContainerMemory bool
+
+	// MemoryAsLimit uses the memory a container asks for as its k8s limit
+	// as well as its request, so that a workload is capped at what it declared
+	// instead of only reserving it.
+	MemoryAsLimit bool
 	// PollRate defines maximum polling requests per second towards the backend.
 	// Defaults to DefaultPollRate if zero.
 	PollRate float64
