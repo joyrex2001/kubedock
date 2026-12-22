@@ -1,6 +1,8 @@
 package common
 
 import (
+	"sync/atomic"
+
 	"golang.org/x/time/rate"
 
 	"github.com/joyrex2001/kubedock/internal/backend"
@@ -69,6 +71,22 @@ type ContextRouter struct {
 	Backend backend.Backend
 	Events  events.Events
 	Limiter *rate.Limiter
+	// watching records whether the pod watch is keeping the state of the
+	// containers in step. A list that does not ask kubernetes then reports
+	// the state the watch last recorded, and one that does ask is only
+	// needed when the watch is off or did not come up.
+	watching atomic.Bool
+}
+
+// Watching reports whether the pod watch is running and keeping the state
+// of the containers in step.
+func (cr *ContextRouter) Watching() bool {
+	return cr.watching.Load()
+}
+
+// SetWatching records whether the pod watch is running.
+func (cr *ContextRouter) SetWatching(watching bool) {
+	cr.watching.Store(watching)
 }
 
 // NewContextRouter will instantiate a ContextRouter object.
