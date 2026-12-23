@@ -75,6 +75,8 @@ func init() {
 	serverCmd.PersistentFlags().String("docker-api-version", config.DockerAPIVersion, "Docker API version reported to clients, from "+config.DockerMinAPIVersion+" up to the default, the highest version kubedock implements")
 	serverCmd.PersistentFlags().Bool("enable-copy-helper", false, "Install a copy helper in every container, so copying files to and from containers works without tar or a shell in the image")
 	serverCmd.PersistentFlags().Bool("wait-kubelet-ready", false, "Wait until the kubelet of the node a container runs on serves logs before using the container")
+	serverCmd.PersistentFlags().String("named-volumes", "", "Back docker volumes (mounts of type volume, and binds of a name rather than a path) with storage; 'pvc' uses a persistent volume claim per volume, which needs create/get/list/delete rights on persistentvolumeclaims")
+	serverCmd.PersistentFlags().String("named-volume-size", "1Gi", "Storage requested for the persistent volume claim of a docker volume")
 
 	viper.BindPFlag("server.listen-addr", serverCmd.PersistentFlags().Lookup("listen-addr"))
 	viper.BindPFlag("server.socket", serverCmd.PersistentFlags().Lookup("unix-socket"))
@@ -118,6 +120,8 @@ func init() {
 	viper.BindPFlag("server.docker-api-version", serverCmd.PersistentFlags().Lookup("docker-api-version"))
 	viper.BindPFlag("enable-copy-helper", serverCmd.PersistentFlags().Lookup("enable-copy-helper"))
 	viper.BindPFlag("kubernetes.wait-kubelet-ready", serverCmd.PersistentFlags().Lookup("wait-kubelet-ready"))
+	viper.BindPFlag("named-volumes", serverCmd.PersistentFlags().Lookup("named-volumes"))
+	viper.BindPFlag("named-volume-size", serverCmd.PersistentFlags().Lookup("named-volume-size"))
 
 	viper.BindEnv("server.listen-addr", "SERVER_LISTEN_ADDR")
 	viper.BindEnv("server.tls-enable", "SERVER_TLS_ENABLE")
@@ -151,6 +155,8 @@ func init() {
 	viper.BindEnv("pre-archive-max-configmaps", "PRE_ARCHIVE_MAX_CONFIGMAPS")
 	viper.BindEnv("kubernetes.wait-kubelet-ready", "WAIT_KUBELET_READY")
 	viper.BindEnv("enable-copy-helper", "ENABLE_COPY_HELPER")
+	viper.BindEnv("named-volumes", "NAMED_VOLUMES")
+	viper.BindEnv("named-volume-size", "NAMED_VOLUME_SIZE")
 
 	serverCmd.PersistentFlags().Lookup("tls-enable").Hidden = true
 	serverCmd.PersistentFlags().Lookup("tls-key-file").Hidden = true

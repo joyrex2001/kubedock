@@ -111,6 +111,21 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 		tainr.Binds = append(tainr.Binds, mount.Source+":"+mount.Destination)
 	}
 
+	// docker creates the volumes that a container mounts, so that they can
+	// be listed and removed through the volume api
+	for _, mount := range tainr.GetNamedVolumes() {
+		name := mount.Source
+		if name == "" {
+			continue
+		}
+		if _, err := cr.DB.GetVolume(name); err != nil {
+			if err := cr.DB.SaveVolume(&types.Volume{Name: name}); err != nil {
+				httputil.Error(c, http.StatusInternalServerError, err)
+				return
+			}
+		}
+	}
+
 	netw, err := cr.DB.GetNetworkByName("bridge")
 	if err != nil {
 		httputil.Error(c, http.StatusInternalServerError, err)

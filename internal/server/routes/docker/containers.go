@@ -29,7 +29,7 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 
 	mounts := []types.Mount{}
 	for _, m := range in.HostConfig.Mounts {
-		if m.Type != "bind" {
+		if m.Type != "bind" && m.Type != "volume" {
 			klog.Infof("mount '%s:%s' with type '%s' not supported, ignoring", m.Source, m.Target, m.Type)
 			continue
 		}
@@ -108,6 +108,21 @@ func ContainerCreate(cr *common.ContextRouter, c *gin.Context) {
 			return
 		}
 		tainr.ConnectNetwork(netw.ID)
+	}
+
+	// docker creates the volumes that a container mounts, so that they can
+	// be listed and removed through the volume api
+	for _, mount := range tainr.GetNamedVolumes() {
+		name := mount.Source
+		if name == "" {
+			continue
+		}
+		if _, err := cr.DB.GetVolume(name); err != nil {
+			if err := cr.DB.SaveVolume(&types.Volume{Name: name}); err != nil {
+				httputil.Error(c, http.StatusInternalServerError, err)
+				return
+			}
+		}
 	}
 
 	if err := cr.DB.SaveContainer(tainr); err != nil {
