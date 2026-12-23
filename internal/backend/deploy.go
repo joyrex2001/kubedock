@@ -123,6 +123,13 @@ func (in *instance) startContainer(tainr *types.Container) (DeployState, error) 
 		pod.Spec.Hostname = tainr.Hostname
 	}
 	pod.Spec.ServiceAccountName = tainr.GetServiceAccountName(pod.Spec.ServiceAccountName)
+	// The token of the service account is mounted as before, unless it
+	// is asked to stay out with --service-account-token=false. A pod
+	// template that sets it keeps its value.
+	if pod.Spec.AutomountServiceAccountToken == nil {
+		mount := in.mountSAToken
+		pod.Spec.AutomountServiceAccountToken = &mount
+	}
 	pod.Spec.RestartPolicy = corev1.RestartPolicyNever
 
 	ads, err := tainr.GetActiveDeadlineSeconds()

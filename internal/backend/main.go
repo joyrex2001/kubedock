@@ -65,6 +65,7 @@ type instance struct {
 	copyHelper        bool
 	namedVolumes      string
 	volumeSize        resource.Quantity
+	mountSAToken      bool
 	listeners         map[int]net.Listener
 	listenersMu       sync.Mutex
 }
@@ -120,6 +121,11 @@ type Config struct {
 	// uses it, rather than tar and sh in the image, to copy files to and
 	// from containers.
 	EnableCopyHelper bool
+
+	// MountServiceAccountToken mounts the token of the service account of
+	// the pod in the deployed containers, for the rare workload that talks
+	// to the kubernetes api itself.
+	MountServiceAccountToken bool
 
 	// NamedVolumes selects how docker volumes (mounts of type volume, and
 	// binds that do not point to a local path) are backed. Empty means they
@@ -178,6 +184,7 @@ func New(cfg Config) (Backend, error) {
 		waitKubelet:       cfg.WaitKubeletReady,
 		holdPorts:         cfg.ReverseProxy,
 		copyHelper:        cfg.EnableCopyHelper,
+		mountSAToken:      cfg.MountServiceAccountToken,
 		namedVolumes:      cfg.NamedVolumes,
 		volumeSize:        volumeSize,
 	}, nil
