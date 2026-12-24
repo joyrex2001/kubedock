@@ -3,6 +3,7 @@ package backend
 import (
 	"fmt"
 	"net"
+	"reflect"
 	"testing"
 
 	"github.com/joyrex2001/kubedock/internal/model/types"
@@ -86,6 +87,39 @@ func TestToKubernetesValue(t *testing.T) {
 		if name != tst.name {
 			t.Errorf("failed test %d - expected name %s, but got %s", i, tst.name, name)
 		}
+	}
+}
+
+func TestEscapeDollar(t *testing.T) {
+	tests := []struct {
+		in  string
+		out string
+	}{
+		{in: "plain", out: "plain"},
+		{in: "Pa$$word123", out: "Pa$$$$word123"},
+		{in: "$(HOME)", out: "$$(HOME)"},
+		{in: "$HOME", out: "$$HOME"},
+		{in: "trailing$", out: "trailing$$"},
+	}
+	for i, tst := range tests {
+		if res := escapeDollar(tst.in); res != tst.out {
+			t.Errorf("failed test %d - expected %s, but got %s", i, tst.out, res)
+		}
+	}
+}
+
+func TestEscapeDollars(t *testing.T) {
+	if res := escapeDollars(nil); res != nil {
+		t.Errorf("expected nil to stay nil, but got %v", res)
+	}
+	in := []string{"sh", "-c", "echo $(date) $$"}
+	res := escapeDollars(in)
+	want := []string{"sh", "-c", "echo $$(date) $$$$"}
+	if !reflect.DeepEqual(res, want) {
+		t.Errorf("expected %v, but got %v", want, res)
+	}
+	if in[2] != "echo $(date) $$" {
+		t.Errorf("the input was modified: %v", in)
 	}
 }
 
