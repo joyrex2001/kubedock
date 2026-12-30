@@ -14,7 +14,9 @@ import (
 
 // Database is the object contains the in-memory database.
 type Database struct {
-	db *memdb.MemDB
+	db               *memdb.MemDB
+	mutationMu       sync.RWMutex
+	mutationCallback func()
 }
 
 var instance *Database
@@ -491,6 +493,22 @@ func (in *Database) DeleteImage(img *types.Image) error {
 	return in.delete("image", img)
 }
 
+// SetMutationCallback registers a callback for local database mutations.
+func (in *Database) SetMutationCallback(callback func()) {
+	in.mutationMu.Lock()
+	defer in.mutationMu.Unlock()
+	in.mutationCallback = callback
+}
+
+func (in *Database) notifyMutation() {
+	in.mutationMu.RLock()
+	callback := in.mutationCallback
+	in.mutationMu.RUnlock()
+	if callback != nil {
+		callback()
+	}
+}
+
 // save is a generic save method to store or update a record in the
 // database.
 func (in *Database) save(table string, rec any) error {
@@ -500,6 +518,7 @@ func (in *Database) save(table string, rec any) error {
 		return err
 	}
 	txn.Commit()
+	in.notifyMutation()
 	return nil
 }
 
@@ -512,5 +531,6 @@ func (in *Database) delete(table string, rec any) error {
 		return err
 	}
 	txn.Commit()
+	in.notifyMutation()
 	return nil
 }

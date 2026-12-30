@@ -19,8 +19,10 @@ import (
 
 	"github.com/joyrex2001/kubedock/internal/backend"
 	"github.com/joyrex2001/kubedock/internal/config"
+	"github.com/joyrex2001/kubedock/internal/model"
 	"github.com/joyrex2001/kubedock/internal/reaper"
 	"github.com/joyrex2001/kubedock/internal/server"
+	"github.com/joyrex2001/kubedock/internal/state"
 	"github.com/joyrex2001/kubedock/internal/util/myip"
 )
 
@@ -50,7 +52,7 @@ func Main() {
 	// check if this instance requires locking of the namespace, if not
 	// just start the show...
 	if !viper.GetBool("lock.enabled") {
-		if err := run(ctx, kub); err != nil {
+		if err := run(ctx, cli, kub); err != nil {
 			klog.Fatalf("error running server: %s", err)
 		}
 		select {}
@@ -78,7 +80,7 @@ func Main() {
 		Callbacks: leaderelection.LeaderCallbacks{
 			OnStartedLeading: func(ctx context.Context) {
 				ready <- struct{}{}
-				if err := run(ctx, kub); err != nil {
+				if err := run(ctx, cli, kub); err != nil {
 					klog.Fatalf("error running server: %s", err)
 				}
 			},
@@ -192,7 +194,32 @@ func getKubedockURL() (string, error) {
 // run will start all components, based the settings initiated by cmd. It
 // returns when the api server stopped serving, which is fatal: a kubedock
 // that does not serve has nothing left to do.
-func run(ctx context.Context, kub backend.Backend) error {
+func run(ctx context.Context, cli kubernetes.Interface, kub backend.Backend) error {
+	stateName := viper.GetString("state.configmap")
+	stateInterval := viper.GetDuration("state.interval")
+	var stateStore *state.ConfigMapStore
+	if stateName != "" {
+		db, err := model.New()
+		if err != nil {
+			return fmt.Errorf("instantiate state database: %w", err)
+		}
+		namespace := viper.GetString("state.configmap-namespace")
+		if namespace == "" {
+			if data, err := os.ReadFile("/var/run/secrets/kubernetes.io/serviceaccount/namespace"); err == nil {
+				namespace = strings.TrimSpace(string(data))
+			}
+		}
+		if namespace == "" {
+			namespace = viper.GetString("kubernetes.namespace")
+		}
+		stateStore = state.NewConfigMapStore(cli, namespace, stateName)
+		if err := stateStore.Restore(ctx, db); err != nil {
+			klog.V(3).Infof("restore state ConfigMap %s/%s: %v", namespace, stateName, err)
+		} else if err := stateStore.Reconcile(ctx, db); err != nil {
+			klog.Errorf("reconcile state ConfigMap %s/%s: %v", namespace, stateName, err)
+		}
+	}
+
 	reapmax := viper.GetDuration("reaper.reapmax")
 	rpr, err := reaper.New(reaper.Config{
 		KeepMax: reapmax,
@@ -214,6 +241,14 @@ func run(ctx context.Context, kub backend.Backend) error {
 		if err := kub.DeleteAll(); err != nil {
 			klog.Errorf("error pruning resources: %s", err)
 		}
+	}
+
+	if stateStore != nil {
+		db, err := model.New()
+		if err != nil {
+			return fmt.Errorf("instantiate state database: %w", err)
+		}
+		go stateStore.Run(ctx, db, stateInterval)
 	}
 
 	svr := server.New(kub)
