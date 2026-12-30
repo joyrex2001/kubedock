@@ -36,6 +36,16 @@ func (in *instance) CopyToContainer(tainr *types.Container, reader io.Reader, ta
 	if in.hasCopyHelper(pod) {
 		cmd = []string{copyhelper.Binary, "copy-helper", "extract", target}
 	} else {
+		if err := exec.RemoteCmd(exec.Request{
+			Client:     in.cli,
+			RestConfig: in.cfg,
+			Pod:        *pod,
+			Container:  "main",
+			Cmd:        []string{"mkdir", "-p", target},
+			Stdout:     io.Discard,
+		}); err != nil {
+			klog.V(5).Infof("unable to create archive target %q: %v; continuing with archive extraction", target, err)
+		}
 		cmpflag := ""
 		if compressed {
 			cmpflag = "z"

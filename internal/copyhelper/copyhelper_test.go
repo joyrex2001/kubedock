@@ -96,6 +96,19 @@ func TestExtract(t *testing.T) {
 	}
 }
 
+func TestExtractCreatesMissingTarget(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "missing", "target")
+	archive := makeArchive(t, []entry{{name: "hello.txt", typ: tar.TypeReg, mode: 0o644, body: "hello"}})
+
+	if err := Extract(bytes.NewReader(archive), target); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(target, "hello.txt")); got != "hello" {
+		t.Errorf("hello.txt = %q", got)
+	}
+}
+
 func TestExtractGzipAndOverwrite(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "file"), []byte("old content that is longer"), 0o444); err != nil {
