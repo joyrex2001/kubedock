@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"k8s.io/klog/v2"
+
 	"go.podman.io/storage/pkg/archive"
 	"go.podman.io/storage/pkg/idtools"
 )
@@ -106,6 +108,10 @@ func Archive(w io.Writer, dir, name string) error {
 // symlinks. Ownership from the archive is only restored when running as
 // root; otherwise the files are owned by the current user.
 func Extract(r io.Reader, dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		klog.V(5).Infof("unable to create archive target %q: %v; continuing with archive extraction", dir, err)
+	}
+
 	opts := &archive.TarOptions{}
 	if os.Geteuid() != 0 {
 		// Untar chowns parent directories it creates implicitly to the
