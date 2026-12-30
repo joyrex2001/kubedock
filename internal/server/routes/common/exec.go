@@ -26,11 +26,6 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 		return
 	}
 
-	if len(in.Env) > 0 {
-		httputil.Error(c, http.StatusBadRequest, fmt.Errorf("env variables not supported"))
-		return
-	}
-
 	// docker refuses a relative working directory as well, though only
 	// when the exec starts
 	if in.WorkingDir != "" && !path.IsAbs(in.WorkingDir) {
@@ -72,6 +67,7 @@ func ContainerExec(cr *ContextRouter, c *gin.Context) {
 	exec := &types.Exec{
 		ContainerID: id,
 		Cmd:         in.Cmd,
+		Env:         in.Env,
 		WorkingDir:  in.WorkingDir,
 		User:        in.User,
 		TTY:         in.Tty,
