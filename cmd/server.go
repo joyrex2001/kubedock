@@ -79,7 +79,7 @@ func init() {
 	serverCmd.PersistentFlags().Bool("wait-kubelet-ready", false, "Wait until the kubelet of the node a container runs on serves logs before using the container")
 	serverCmd.PersistentFlags().String("named-volumes", "", "Back docker volumes (mounts of type volume, and binds of a name rather than a path) with storage; 'pvc' uses a persistent volume claim per volume, which needs create/get/list/delete rights on persistentvolumeclaims")
 	serverCmd.PersistentFlags().String("named-volume-size", "1Gi", "Storage requested for the persistent volume claim of a docker volume")
-	serverCmd.PersistentFlags().String("state-configmap", state.DefaultConfigMapName, "Name of the ConfigMap used to persist Kubedock state; set to empty to disable persistence")
+	serverCmd.PersistentFlags().String("state-configmap", "", "Name of the ConfigMap used to persist Kubedock state; empty disables persistence")
 	serverCmd.PersistentFlags().String("state-configmap-namespace", "", "Namespace for the state ConfigMap; empty uses the Kubedock pod namespace")
 	serverCmd.PersistentFlags().Duration("state-interval", state.DefaultStateInterval, "Interval between Kubedock state ConfigMap snapshots")
 

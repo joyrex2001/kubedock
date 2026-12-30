@@ -215,6 +215,8 @@ func run(ctx context.Context, cli kubernetes.Interface, kub backend.Backend) err
 		stateStore = state.NewConfigMapStore(cli, namespace, stateName)
 		if err := stateStore.Restore(ctx, db); err != nil {
 			klog.V(3).Infof("restore state ConfigMap %s/%s: %v", namespace, stateName, err)
+		} else if err := stateStore.Reconcile(ctx, db); err != nil {
+			klog.Errorf("reconcile state ConfigMap %s/%s: %v", namespace, stateName, err)
 		}
 	}
 

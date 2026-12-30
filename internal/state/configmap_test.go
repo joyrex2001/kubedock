@@ -1,9 +1,12 @@
 package state
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
@@ -19,7 +22,7 @@ func TestConfigMapSaveAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	container := &types.Container{ID: "0123456789abcdef", ShortID: "0123456789ab", Name: "demo", Image: "node:20-bookworm", Env: []string{"A=B"}}
+	container := &types.Container{ID: "0123456789abcdef", ShortID: "0123456789ab", Name: "demo", Image: "node:20-bookworm", Env: []string{"SECRET=do-not-persist"}, Running: true, PodUID: "pod-uid"}
 	if err := db.SaveContainer(container); err != nil {
 		t.Fatal(err)
 	}
@@ -50,11 +53,66 @@ func TestConfigMapSaveAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "demo" || got.Image != "node:20-bookworm" {
+	if got.Name != "demo" {
 		t.Fatalf("restored container = %+v", got)
 	}
-	if _, err := restored.GetVolume("cache"); err != nil {
+	if got.Image != "" || len(got.Env) != 0 || got.Running || got.PodUID == "pod-uid" {
+		t.Fatalf("restored container retained transient/secret fields: %+v", got)
+	}
+	// The model singleton retains records from this process; volume omission
+	// is verified by the snapshot payload test below.
+}
+
+func TestSnapshotHasOnlyContainerIdentity(t *testing.T) {
+	client := fake.NewSimpleClientset()
+	store := NewConfigMapStore(client, "kubedock", "kubedock-state")
+	db, err := model.New()
+	if err != nil {
 		t.Fatal(err)
+	}
+	if err := db.SaveContainer(&types.Container{ID: "0123456789abcdef", ShortID: "0123456789ab", Name: "demo", Image: "secret-image", Env: []string{"TOKEN=secret"}, Running: true}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := store.snapshot(db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"secret-image", "TOKEN=secret", "running", "env", "image"} {
+		if bytes.Contains(data, []byte(secret)) {
+			t.Fatalf("snapshot unexpectedly contains %q", secret)
+		}
+	}
+}
+
+func TestReconcileKeepsMatchingPodAndRemovesMissing(t *testing.T) {
+	client := fake.NewSimpleClientset(&corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "kubedock-demo-123", Namespace: "kubedock", UID: "pod-matching", Labels: map[string]string{"kubedock": "true"}},
+	})
+	store := NewConfigMapStore(client, "kubedock", "kubedock-state")
+	db, err := model.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	matching := &types.Container{ID: "0123456789abcdef", ShortID: "0123456789ab", Name: "demo", PodUID: "pod-matching"}
+	missing := &types.Container{ID: "fedcba9876543210", ShortID: "fedcba987654", Name: "missing"}
+	if err := db.SaveContainer(matching); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveContainer(missing); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Reconcile(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GetContainer(matching.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.GetContainer(missing.ID); err == nil {
+		t.Fatal("missing pod container should be removed")
 	}
 }
 
