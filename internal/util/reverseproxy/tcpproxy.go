@@ -1,10 +1,12 @@
 package reverseproxy
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"k8s.io/klog"
@@ -101,7 +103,7 @@ func handleConnection(conn net.Conn, local, remote string, maxRetry int) {
 		if err == nil {
 			klog.V(3).Infof("handling connection for %s", local)
 			go func() {
-				io.Copy(conn2, conn)
+				copyData(conn2, conn, local+"->"+remote)
 				// the client is done: half-close the connection to the
 				// container, so that it sees the end of its input, and its
 				// replies still reach the client
@@ -111,7 +113,7 @@ func handleConnection(conn net.Conn, local, remote string, maxRetry int) {
 					conn2.Close()
 				}
 			}()
-			io.Copy(conn, conn2)
+			copyData(conn, conn2, remote+"->"+local)
 			conn2.Close()
 			conn.Close()
 			return
@@ -120,6 +122,20 @@ func handleConnection(conn net.Conn, local, remote string, maxRetry int) {
 	}
 	klog.Errorf("error dialing %s: max retry attempts reached", remote)
 	conn.Close()
+}
+
+// copyData copies src to dst through user space. A plain io.Copy would use
+// splice(2) between TCP connections, which some Linux kernels fail with EIO,
+// losing the data that is already in the pipe.
+func copyData(dst io.Writer, src io.Reader, direction string) {
+	_, err := io.Copy(struct{ io.Writer }{dst}, struct{ io.Reader }{src})
+	switch {
+	case err == nil:
+	case errors.Is(err, net.ErrClosed), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+		klog.V(3).Infof("connection %s closed: %s", direction, err)
+	default:
+		klog.Warningf("error proxying %s: %s", direction, err)
+	}
 }
 
 // waitUntilAcceptConnection will wait until the given remote is accepting connections,
